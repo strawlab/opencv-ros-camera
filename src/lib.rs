@@ -5,7 +5,7 @@
 #[cfg(not(feature = "std"))]
 extern crate core as std;
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
 use nalgebra::{
@@ -29,22 +29,21 @@ pub use ros_file_support::{NamedIntrinsicParameters, RosCameraInfo, RosMatrix};
 pub use ros_file_support::from_ros_yaml;
 
 /// Possible errors.
-#[derive(Debug)]
-#[cfg_attr(feature = "std", derive(thiserror::Error))]
+#[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[cfg_attr(feature = "std", error("invalid input"))]
+    #[error("invalid input")]
     /// invalid input
     InvalidInput,
-    #[cfg_attr(feature = "std", error("error parsing YAML: {0}"))]
+    #[error("error parsing YAML: {0}")]
     /// error parsing YAML
     ///
     /// See [`YamlParseError`] for details of what went wrong.
     YamlParseError(YamlParseError),
-    #[cfg_attr(feature = "std", error("unknown distortion model"))]
+    #[error("unknown distortion model")]
     /// unknown distortion model
     UnknownDistortionModel,
-    #[cfg_attr(feature = "std", error("bad matrix size"))]
+    #[error("bad matrix size")]
     /// bad matrix size
     BadMatrixSize,
 }
@@ -574,7 +573,7 @@ fn intrinsics_roundtrip() {
 
 /// Specifies distortion using the Brown-Conrady "plumb bob" model.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Distortion<R: RealField>(Vector5<R>);
 
 impl<R: RealField> Distortion<R> {
@@ -729,7 +728,7 @@ impl<R: RealField> CameraExt<R> for cam_geom::Camera<R, RosOpenCvIntrinsics<R>> 
     }
 }
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "serde")]
 impl<R: RealField + serde::Serialize> serde::Serialize for RosOpenCvIntrinsics<R> {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -747,7 +746,7 @@ impl<R: RealField + serde::Serialize> serde::Serialize for RosOpenCvIntrinsics<R
     }
 }
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "serde")]
 impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
     for RosOpenCvIntrinsics<R>
 {
@@ -862,14 +861,14 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
     }
 }
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "serde")]
 fn _test_intrinsics_is_serialize() {
     // Compile-time test to ensure RosOpenCvIntrinsics implements Serialize trait.
     fn implements<T: serde::Serialize>() {}
     implements::<RosOpenCvIntrinsics<f64>>();
 }
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "serde")]
 fn _test_intrinsics_is_deserialize() {
     // Compile-time test to ensure RosOpenCvIntrinsics implements Deserialize trait.
     fn implements<'de, T: serde::Deserialize<'de>>() {}

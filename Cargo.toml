@@ -27,25 +27,27 @@ serde = { version = "1.0", default-features = false, features = [
 serde-saphyr = { version = "3.1.0", default-features = false, features = [
     "deserialize",
 ], optional = true }
-thiserror = { version = "2.0", optional = true }
+thiserror = { version = "2.0", default-features = false }
 
 [features]
 default = ["std"]
 
-# It would be nice if our serde-serialize feature did not
-# depend on std. Then we could use serde in no_std contexts.
-# The serde crate supports this. However, the following
-# are obstacles to this goal:
-# - serde-saphyr requires std (as of serde-saphyr 3.1)
-# - nalgebra/serde-serialize requires std (as of nalgebra 0.20)
+std = ["nalgebra/std", "cam-geom/std", "thiserror/std"]
 
-std = ["nalgebra/std", "cam-geom/std", "thiserror"]
+# serde support for the camera model types. Works without std or an
+# allocator, e.g. to send calibrations to embedded devices with postcard.
+serde = ["dep:serde", "nalgebra/serde-serialize-no-std"]
+
+# Everything in `serde`, plus reading ROS camera_info YAML files. Needs std.
 serde-serialize = [
     "std",
-    "dep:serde",
+    "serde",
     "dep:serde-saphyr",
     "nalgebra/serde-serialize",
 ]
+
+[dev-dependencies]
+postcard = { version = "1.2.0", default-features = false }
 
 [package.metadata.docs.rs]
 features = ["serde-serialize"]

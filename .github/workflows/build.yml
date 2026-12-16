@@ -61,6 +61,8 @@ jobs:
           targets: thumbv7em-none-eabihf
       - name: Check no-std build
         run: cargo check --no-default-features --target thumbv7em-none-eabihf
+      - name: Check no-std build with serde
+        run: cargo check --no-default-features --features serde --target thumbv7em-none-eabihf
 
   package:
     name: Package dry run

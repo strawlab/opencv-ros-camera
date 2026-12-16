@@ -43,9 +43,11 @@ In greater detail:
   saved by the ROS `camera_calibration/cameracalibrator.py` node in
   `~/.ros/camera_info/camera_name.yaml` with
   [`from_ros_yaml`](fn.from_ros_yaml.html).
-- When compiled with the `serde-serialize` feature, read and write the
+- When compiled with the `serde` feature, read and write the
   [`RosOpenCvIntrinsics`](struct.RosOpenCvIntrinsics.html) struct using
-  serde.
+  serde. This works without the standard library or an allocator, e.g. with
+  [postcard](https://crates.io/crates/postcard) on embedded devices. (The
+  `serde-serialize` feature includes this.)
 
 ## Example - read a ROS YAML file and create a `cam_geom::Camera` from it.
 
@@ -105,16 +107,16 @@ Test `no_std` compilation with:
 ```notest
 # install target with: "rustup target add thumbv7em-none-eabihf"
 cargo check --no-default-features --target thumbv7em-none-eabihf
+cargo check --no-default-features --features serde --target thumbv7em-none-eabihf
 ```
 
 Run unit tests with:
 
 ```notest
 cargo test
+cargo test --no-default-features --features serde
 cargo test --features serde-serialize
 ```
-
-serde support requires std.
 
 ## Code of conduct
 
