@@ -1,3 +1,6 @@
+//! Integration tests for opencv-ros-camera, run across the cargo feature
+//! combinations (see the CI workflow).
+
 #[cfg(feature = "serde-serialize")]
 mod serde_tests {
     use nalgebra::RealField;
@@ -6,8 +9,6 @@ mod serde_tests {
     use opencv_ros_camera::*;
 
     fn check_roundtrip<R: RealField + serde::de::DeserializeOwned>(eps: R) {
-        use std::convert::TryInto;
-
         let buf = include_str!("ros/camera.yaml");
         let ros_camera: RosCameraInfo<R> = serde_saphyr::from_str(buf).unwrap();
 

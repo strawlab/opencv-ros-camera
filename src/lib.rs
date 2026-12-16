@@ -1,23 +1,20 @@
 #![doc = include_str!("../README.md")]
-#![deny(rust_2018_idioms, unsafe_code, missing_docs)]
 #![cfg_attr(not(feature = "std"), no_std)]
-
-#[cfg(not(feature = "std"))]
-extern crate core as std;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
 use nalgebra::{
+    DefaultAllocator, Dim, Matrix3, OMatrix, RealField, SMatrix, U1, U2, U3, Vector2, Vector3,
+    Vector5,
     allocator::Allocator,
     base::storage::{Owned, Storage},
-    convert, one, zero, DefaultAllocator, Dim, Matrix3, OMatrix, RealField, SMatrix, Vector2,
-    Vector3, Vector5, U1, U2, U3,
+    convert, one, zero,
 };
 
 use cam_geom::{
-    coordinate_system::CameraFrame, ray_bundle_types::SharedOriginRayBundle, Bundle,
-    IntrinsicParameters, Pixels, Points, RayBundle,
+    Bundle, IntrinsicParameters, Pixels, Points, RayBundle, coordinate_system::CameraFrame,
+    ray_bundle_types::SharedOriginRayBundle,
 };
 
 #[cfg(feature = "std")]
@@ -77,8 +74,8 @@ impl YamlParseError {
     }
 }
 
-impl std::fmt::Display for YamlParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for YamlParseError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         #[cfg(feature = "serde-serialize")]
         {
             f.write_str(&self.msg)
@@ -93,7 +90,7 @@ impl std::fmt::Display for YamlParseError {
 }
 
 /// Result type
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = core::result::Result<T, Error>;
 
 /// A perspective camera model with distortion compatible with OpenCV and ROS.
 ///
@@ -112,7 +109,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// [`intrinsics`](struct.NamedIntrinsicParameters.html#structfield.intrinsics)
 /// field.
 ///
-/// See the [module-level documentation for more information](index.html).
+/// See the [module-level documentation for more information](crate).
 #[derive(Clone, PartialEq)]
 pub struct RosOpenCvIntrinsics<R: RealField> {
     /// If these intrinsics have zero skew, they are "opencv compatible" and this is `true`.
@@ -128,7 +125,7 @@ pub struct RosOpenCvIntrinsics<R: RealField> {
     cache: Cache<R>,
 }
 
-impl<R: RealField> std::fmt::Debug for RosOpenCvIntrinsics<R> {
+impl<R: RealField> core::fmt::Debug for RosOpenCvIntrinsics<R> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RosOpenCvIntrinsics")
             .field("p", &self.p)
@@ -245,7 +242,10 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// This will take coordinates from, e.g. a linear camera model, warp them
     /// into their distorted counterparts. This distortion thus models the
     /// action of a real lens.
-    #[allow(clippy::many_single_char_names)]
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "variable names follow the OpenCV distortion equations"
+    )]
     pub fn distort<NPTS, IN>(
         &self,
         undistorted: &UndistortedPixels<R, NPTS, IN>,
@@ -348,7 +348,10 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     ///
     /// If the termination criteria are not specified, the default of five
     /// iterations is used.
-    #[allow(clippy::many_single_char_names)]
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "variable names follow the OpenCV distortion equations"
+    )]
     pub fn undistort_ext<NPTS, IN>(
         &self,
         distorted: &Pixels<R, NPTS, IN>,
@@ -730,7 +733,7 @@ impl<R: RealField> CameraExt<R> for cam_geom::Camera<R, RosOpenCvIntrinsics<R>> 
 
 #[cfg(feature = "serde")]
 impl<R: RealField + serde::Serialize> serde::Serialize for RosOpenCvIntrinsics<R> {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
@@ -750,12 +753,12 @@ impl<R: RealField + serde::Serialize> serde::Serialize for RosOpenCvIntrinsics<R
 impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
     for RosOpenCvIntrinsics<R>
 {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    fn deserialize<D>(deserializer: D) -> core::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
+        use core::fmt;
         use serde::de;
-        use std::fmt;
 
         #[derive(Deserialize)]
         #[serde(field_identifier, rename_all = "lowercase")]
@@ -767,7 +770,7 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
         }
 
         struct IntrinsicParametersVisitor<'de, R2: RealField + serde::Deserialize<'de>>(
-            std::marker::PhantomData<&'de R2>,
+            core::marker::PhantomData<&'de R2>,
         );
 
         impl<'de, R2: RealField + serde::Deserialize<'de>> serde::de::Visitor<'de>
@@ -782,7 +785,7 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
             fn visit_seq<V>(
                 self,
                 mut seq: V,
-            ) -> std::result::Result<RosOpenCvIntrinsics<R2>, V::Error>
+            ) -> core::result::Result<RosOpenCvIntrinsics<R2>, V::Error>
             where
                 V: serde::de::SeqAccess<'de>,
             {
@@ -806,7 +809,7 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
             fn visit_map<V>(
                 self,
                 mut map: V,
-            ) -> std::result::Result<RosOpenCvIntrinsics<R2>, V::Error>
+            ) -> core::result::Result<RosOpenCvIntrinsics<R2>, V::Error>
             where
                 V: serde::de::MapAccess<'de>,
             {
@@ -856,7 +859,7 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
         deserializer.deserialize_struct(
             "RosOpenCvIntrinsics",
             FIELDS,
-            IntrinsicParametersVisitor(std::marker::PhantomData),
+            IntrinsicParametersVisitor(core::marker::PhantomData),
         )
     }
 }

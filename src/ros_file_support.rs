@@ -5,7 +5,7 @@ use std::io::Read;
 
 use na::{
     allocator::Allocator,
-    core::{dimension::DimMin, Matrix3, OMatrix, RowVector5, SMatrix},
+    core::{Matrix3, OMatrix, RowVector5, SMatrix, dimension::DimMin},
 };
 
 use na::{DefaultAllocator, DimName, RealField};
@@ -22,10 +22,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// This is a low-level structure only intended for interoperation with ROS. To
 /// convert to a more Rust-friedly type, use
-/// [`NamedIntrinsicParameters::try_from()`](struct.NamedIntrinsicParameters.html#method.try_from).
+/// [`NamedIntrinsicParameters::try_from()`].
 /// To create an instance of this structure from a
-/// [`NamedIntrinsicParameters`](struct.NamedIntrinsicParameters.html) struct,
-/// use [`RosCameraInfo::from()`](struct.RosCameraInfo.html#method.from).
+/// [`NamedIntrinsicParameters`] struct, use [`RosCameraInfo::from()`].
 ///
 /// This structure implements the format written by `writeCalibrationYml` in ROS
 /// code `camera_calibration_parsers/src/parse_yml.cpp`. It can be serialized or
@@ -81,7 +80,7 @@ impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
 ///
 /// This is a low-level structure only intended for interoperation with ROS,
 /// specifically as the type of fields within the
-/// [`RosCameraInfo`](struct.RosCameraInfo.html) struct.
+/// [`RosCameraInfo`] struct.
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
 #[derive(Debug, Clone)]
 pub struct RosMatrix<R: RealField> {
@@ -163,12 +162,12 @@ where
 /// This is primarily used to read YAML files saved by ROS. Create this struct
 /// with the [`from_ros_yaml`](fn.from_ros_yaml.html) function.
 ///
-/// To extract a [`RosOpenCvIntrinsics`](struct.RosOpenCvIntrinsics.html)
+/// To extract a [`RosOpenCvIntrinsics`]
 /// structure from this struct, use the
-/// [`intrinsics`](struct.NamedIntrinsicParameters.html#structfield.intrinsics)
+/// [`intrinsics`](NamedIntrinsicParameters::intrinsics)
 /// field.
 ///
-/// See the [module-level documentation for more information](index.html).
+/// See the [module-level documentation for more information](crate).
 #[derive(Debug, Clone)]
 pub struct NamedIntrinsicParameters<R: RealField> {
     /// Name of the camera.
@@ -181,7 +180,7 @@ pub struct NamedIntrinsicParameters<R: RealField> {
     pub intrinsics: RosOpenCvIntrinsics<R>,
 }
 
-impl<R: RealField> std::convert::TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
+impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
     type Error = Error;
     fn try_from(ros_camera: RosCameraInfo<R>) -> Result<NamedIntrinsicParameters<R>> {
         let intrinsics = {
@@ -208,9 +207,9 @@ impl<R: RealField> std::convert::TryFrom<RosCameraInfo<R>> for NamedIntrinsicPar
 /// Construct NamedIntrinsicParameters from ROS format YAML data.
 ///
 /// This parses the YAML into a [`RosCameraInfo`] and then calls
-/// [`NamedIntrinsicParameters::try_from()`](struct.NamedIntrinsicParameters.html#method.try_from).
+/// [`NamedIntrinsicParameters::try_from()`].
 ///
-/// See the [module-level documentation for more information](index.html),
+/// See the [module-level documentation for more information](crate),
 /// including an example of use.
 pub fn from_ros_yaml<R, Rd>(reader: Rd) -> Result<NamedIntrinsicParameters<R>>
 where
@@ -224,5 +223,5 @@ where
             },
         )))
     })?;
-    std::convert::TryInto::try_into(ros_camera)
+    ros_camera.try_into()
 }
