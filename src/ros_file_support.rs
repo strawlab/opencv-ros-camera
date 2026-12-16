@@ -11,6 +11,8 @@ use na::{
 use na::{DefaultAllocator, DimName, RealField};
 use nalgebra as na;
 
+#[cfg(feature = "serde-serialize")]
+use crate::YamlParseError;
 use crate::{Error, Result, RosOpenCvIntrinsics};
 
 #[cfg(feature = "serde-serialize")]
@@ -205,7 +207,7 @@ impl<R: RealField> std::convert::TryFrom<RosCameraInfo<R>> for NamedIntrinsicPar
 #[cfg(feature = "serde-serialize")]
 /// Construct NamedIntrinsicParameters from ROS format YAML data.
 ///
-/// This is a small wrapper around `serde_yaml::from_reader()` and
+/// This parses the YAML into a [`RosCameraInfo`] and then calls
 /// [`NamedIntrinsicParameters::try_from()`](struct.NamedIntrinsicParameters.html#method.try_from).
 ///
 /// See the [module-level documentation for more information](index.html),
@@ -215,6 +217,12 @@ where
     R: RealField + serde::de::DeserializeOwned,
     Rd: Read,
 {
-    let ros_camera: RosCameraInfo<R> = serde_yaml::from_reader(reader)?;
+    let ros_camera: RosCameraInfo<R> = serde_saphyr::from_reader(reader).map_err(|e| {
+        Error::YamlParseError(YamlParseError::new(e.render_with_options(
+            serde_saphyr::render_options! {
+                snippets: serde_saphyr::SnippetMode::Off,
+            },
+        )))
+    })?;
     std::convert::TryInto::try_into(ros_camera)
 }

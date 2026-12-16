@@ -36,9 +36,11 @@ pub enum Error {
     #[cfg_attr(feature = "std", error("invalid input"))]
     /// invalid input
     InvalidInput,
-    #[cfg_attr(feature = "std", error("error parsing YAML"))]
+    #[cfg_attr(feature = "std", error("error parsing YAML: {0}"))]
     /// error parsing YAML
-    YamlParseError,
+    ///
+    /// See [`YamlParseError`] for details of what went wrong.
+    YamlParseError(YamlParseError),
     #[cfg_attr(feature = "std", error("unknown distortion model"))]
     /// unknown distortion model
     UnknownDistortionModel,
@@ -47,11 +49,47 @@ pub enum Error {
     BadMatrixSize,
 }
 
-#[cfg(feature = "serde-serialize")]
-impl std::convert::From<serde_yaml::Error> for Error {
-    #[inline]
-    fn from(_orig: serde_yaml::Error) -> Self {
-        Error::YamlParseError
+/// Details of a YAML parse failure, carried by [`Error::YamlParseError`].
+///
+/// This type does not expose the YAML library used internally, so that the
+/// library can be changed without breaking the public API. It is only
+/// constructed by `from_ros_yaml()`, which requires the `serde-serialize`
+/// feature.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct YamlParseError {
+    #[cfg(feature = "serde-serialize")]
+    msg: String,
+}
+
+impl YamlParseError {
+    #[cfg(feature = "serde-serialize")]
+    pub(crate) fn new(msg: String) -> Self {
+        Self { msg }
+    }
+
+    /// A human-readable, single-line description of what went wrong,
+    /// including the location in the input where available.
+    ///
+    /// Requires the `serde-serialize` feature.
+    #[cfg(feature = "serde-serialize")]
+    pub fn message(&self) -> &str {
+        &self.msg
+    }
+}
+
+impl std::fmt::Display for YamlParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        #[cfg(feature = "serde-serialize")]
+        {
+            f.write_str(&self.msg)
+        }
+        #[cfg(not(feature = "serde-serialize"))]
+        {
+            // Never constructed without the `serde-serialize` feature.
+            let _ = f;
+            Ok(())
+        }
     }
 }
 
