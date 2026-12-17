@@ -502,6 +502,30 @@ mod rational_polynomial_tests {
     }
 
     #[test]
+    fn max_iter_or_eps_stops_at_whichever_comes_first() {
+        let distorted = Pixels::new(points(&DISTORTED));
+        let cam = intrinsics();
+        let one_iter = cam.undistort_ext(&distorted, TermCriteria::MaxIter(1));
+        let capped = cam.undistort_ext(
+            &distorted,
+            TermCriteria::MaxIterOrEps {
+                max_iter: 1,
+                eps: 1e-12,
+            },
+        );
+        assert_eq!(capped.data, one_iter.data);
+        let converged = cam.undistort_ext(&distorted, TermCriteria::Eps(1e-9));
+        let either = cam.undistort_ext(
+            &distorted,
+            TermCriteria::MaxIterOrEps {
+                max_iter: 1000,
+                eps: 1e-9,
+            },
+        );
+        assert_eq!(either.data, converged.data);
+    }
+
+    #[test]
     fn rational_model_with_zero_denominator_terms_equals_plumb_bob() {
         let [k1, k2, p1, p2, k3, ..] = D;
         let [fx, fy, cx, cy] = K;

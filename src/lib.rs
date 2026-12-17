@@ -480,7 +480,11 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         IN: nalgebra::base::storage::Storage<R, NPTS, U2>,
         DefaultAllocator: Allocator<NPTS, U2>,
     {
-        let criteria = criteria.into().unwrap_or(TermCriteria::MaxIter(5));
+        let (max_iter, eps) = match criteria.into().unwrap_or(TermCriteria::MaxIter(5)) {
+            TermCriteria::MaxIter(max_iter) => (Some(max_iter), None),
+            TermCriteria::Eps(eps) => (None, Some(eps)),
+            TermCriteria::MaxIterOrEps { max_iter, eps } => (Some(max_iter), Some(eps)),
+        };
         let mut result = UndistortedPixels {
             data: OMatrix::zeros_generic(
                 NPTS::from_usize(distorted.data.nrows()),
@@ -519,9 +523,9 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
             let mut count = 0;
 
             loop {
-                if let TermCriteria::MaxIter(max_count) = criteria {
+                if let Some(max_iter) = max_iter {
                     count += 1;
-                    if count > max_count {
+                    if count > max_iter {
                         break;
                     }
                 }
@@ -542,7 +546,7 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
                 x = (xd.clone() - delta_x) * icdist.clone();
                 y = (yd.clone() - delta_y) * icdist.clone();
 
-                if let TermCriteria::Eps(eps) = criteria {
+                if let Some(eps) = eps {
                     let r2 = x.clone() * x.clone() + y.clone() * y.clone();
                     let cdist = (one.clone()
                         + ((k3.clone() * r2.clone() + k2.clone()) * r2.clone() + k1.clone())
@@ -1065,12 +1069,23 @@ impl<R: RealField> CameraExt<R> for cam_geom::Camera<R, RosOpenCvIntrinsics<R>> 
 }
 
 /// Termination criteria for iterative algorithms.
-#[derive(Debug, Clone, Copy)]
+///
+/// `eps` is in pixels: iteration stops once distorting the estimate again
+/// lands within `eps` of the input point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum TermCriteria {
-    /// The maximum number of iterations.
+    /// Stop after this many iterations.
     MaxIter(usize),
-    /// Iterate until distorting the estimate again lands within this many
-    /// pixels of the input point. There is no iteration limit, so use
-    /// [`MaxIter`](Self::MaxIter) if convergence is not certain.
+    /// Stop once within `eps` pixels. There is no iteration limit, so use
+    /// [`MaxIterOrEps`](Self::MaxIterOrEps) if convergence is not certain.
     Eps(f64),
+    /// Stop after `max_iter` iterations or once within `eps` pixels,
+    /// whichever comes first.
+    MaxIterOrEps {
+        /// The maximum number of iterations.
+        max_iter: usize,
+        /// The accuracy in pixels.
+        eps: f64,
+    },
 }
