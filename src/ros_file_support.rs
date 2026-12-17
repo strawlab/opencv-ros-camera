@@ -1,6 +1,6 @@
 // This module requires std.
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 use std::io::Read;
 
 use na::{
@@ -11,13 +11,13 @@ use na::{
 use na::{DefaultAllocator, DimName, RealField};
 use nalgebra as na;
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 use crate::YamlError;
 use crate::{
     Distortion, DistortionModel, Error, Result, RosOpenCvIntrinsics, UnknownDistortionModel,
 };
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 use serde::{Deserialize, Serialize};
 
 /// Camera calibration info as saved by ROS.
@@ -42,8 +42,8 @@ use serde::{Deserialize, Serialize};
 /// newer format is rejected rather than silently misread. This struct is
 /// `#[non_exhaustive]` so that keys ROS adds in future can be supported
 /// without a breaking change.
-#[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "serde-serialize", serde(deny_unknown_fields))]
+#[cfg_attr(feature = "ros-yaml", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "ros-yaml", serde(deny_unknown_fields))]
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RosCameraInfo<R: RealField> {
@@ -53,7 +53,7 @@ pub struct RosCameraInfo<R: RealField> {
     pub image_height: usize,
     /// The name of the camera, or `None` if the file does not give one.
     #[cfg_attr(
-        feature = "serde-serialize",
+        feature = "ros-yaml",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub camera_name: Option<String>,
@@ -63,7 +63,7 @@ pub struct RosCameraInfo<R: RealField> {
     /// one, in which case ROS assumes `plumb_bob`. The supported models are
     /// listed in [`DistortionModel`].
     #[cfg_attr(
-        feature = "serde-serialize",
+        feature = "ros-yaml",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub distortion_model: Option<String>,
@@ -75,19 +75,19 @@ pub struct RosCameraInfo<R: RealField> {
     pub projection_matrix: RosMatrix<R>,
     /// Horizontal binning, if given. In ROS, both 0 and 1 mean no binning.
     #[cfg_attr(
-        feature = "serde-serialize",
+        feature = "ros-yaml",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub binning_x: Option<u32>,
     /// Vertical binning, if given. In ROS, both 0 and 1 mean no binning.
     #[cfg_attr(
-        feature = "serde-serialize",
+        feature = "ros-yaml",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub binning_y: Option<u32>,
     /// Region of interest, if given.
     #[cfg_attr(
-        feature = "serde-serialize",
+        feature = "ros-yaml",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub roi: Option<RosRegionOfInterest>,
@@ -98,8 +98,8 @@ pub struct RosCameraInfo<R: RealField> {
 ///
 /// In ROS, a region of interest with all fields zero means the full
 /// resolution.
-#[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "serde-serialize", serde(deny_unknown_fields))]
+#[cfg_attr(feature = "ros-yaml", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "ros-yaml", serde(deny_unknown_fields))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RosRegionOfInterest {
     /// Leftmost pixel of the region of interest.
@@ -140,9 +140,9 @@ impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
 /// This is a low-level structure only intended for interoperation with ROS,
 /// specifically as the type of fields within the
 /// [`RosCameraInfo`] struct.
-#[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "ros-yaml", derive(Serialize, Deserialize))]
 #[cfg_attr(
-    feature = "serde-serialize",
+    feature = "ros-yaml",
     serde(deny_unknown_fields, bound(serialize = "R: Serialize"))
 )]
 #[derive(Debug, Clone, PartialEq)]
@@ -154,11 +154,11 @@ pub struct RosMatrix<R: RealField> {
     /// The data in the matrix, in row-major order as ROS stores it.
     ///
     /// Written to YAML in flow style (`[a, b, c]`), as ROS writes it.
-    #[cfg_attr(feature = "serde-serialize", serde(serialize_with = "flow_seq"))]
+    #[cfg_attr(feature = "ros-yaml", serde(serialize_with = "flow_seq"))]
     pub data: Vec<R>,
 }
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 fn flow_seq<S: serde::Serializer, R: Serialize>(
     data: &[R],
     serializer: S,
@@ -321,7 +321,7 @@ impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
     }
 }
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 /// Construct NamedIntrinsicParameters from ROS format YAML data.
 ///
 /// This parses the YAML into a [`RosCameraInfo`] and then calls
@@ -344,7 +344,7 @@ where
     ros_camera.try_into()
 }
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 /// Write NamedIntrinsicParameters as ROS format YAML.
 ///
 /// This converts to a [`RosCameraInfo`] and writes it in the layout ROS uses,

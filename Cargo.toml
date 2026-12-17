@@ -39,12 +39,9 @@ std = ["nalgebra/std", "cam-geom/std", "thiserror/std"]
 # allocator, e.g. to send calibrations to embedded devices with postcard.
 serde = ["dep:serde"]
 
-# Everything in `serde`, plus reading ROS camera_info YAML files. Needs std.
-serde-serialize = [
-    "std",
-    "serde",
-    "dep:serde-saphyr",
-]
+# Everything in `serde`, plus reading and writing ROS camera_info YAML files.
+# Needs std.
+ros-yaml = ["std", "serde", "dep:serde-saphyr"]
 
 [dev-dependencies]
 postcard = { version = "1.2.0", default-features = false }

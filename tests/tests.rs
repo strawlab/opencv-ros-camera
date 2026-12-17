@@ -1,7 +1,7 @@
 //! Integration tests for opencv-ros-camera, run across the cargo feature
 //! combinations (see the CI workflow).
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 mod serde_tests {
     use nalgebra::RealField;
 
@@ -73,7 +73,7 @@ mod postcard_tests {
     /// sends it, inside its own message type, over a byte link (Bluetooth in the
     /// original case) to an embedded device. The device has no std or allocator
     /// and decodes the bytes with postcard into its own message type.
-    #[cfg(feature = "serde-serialize")]
+    #[cfg(feature = "ros-yaml")]
     mod desktop_to_device {
         use opencv_ros_camera::*;
         use serde::{Deserialize, Serialize};
@@ -122,7 +122,7 @@ mod postcard_tests {
 
 /// Error messages when deserializing `RosOpenCvIntrinsics` fails, for both the
 /// map form (YAML here) and the sequence form (serde's in-memory deserializer).
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 mod deserialize_error_tests {
     use opencv_ros_camera::*;
     use serde::Deserialize;
@@ -187,7 +187,7 @@ mod deserialize_error_tests {
 
 /// The ROS camera calibration YAML format, as written by ROS 1 and ROS 2. The
 /// `ros2-*.yaml` fixtures come from ROS's own tests.
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 mod ros_format_tests {
     use opencv_ros_camera::*;
 
@@ -623,7 +623,7 @@ mod distortion_api_tests {
         assert!(d.is_linear());
     }
 
-    #[cfg(feature = "serde-serialize")]
+    #[cfg(feature = "ros-yaml")]
     #[test]
     fn serde_format_is_tagged_with_the_model() {
         let d = Distortion::new(
@@ -774,7 +774,7 @@ mod serde_format_tests {
         assert_eq!(read, plumb_bob());
     }
 
-    #[cfg(feature = "serde-serialize")]
+    #[cfg(feature = "ros-yaml")]
     const YAML: &str = concat!(
         "p:\n",
         "- 100.0\n",
@@ -818,7 +818,7 @@ mod serde_format_tests {
         "- 1.0\n",
     );
 
-    #[cfg(feature = "serde-serialize")]
+    #[cfg(feature = "ros-yaml")]
     #[test]
     fn yaml_is_pinned() {
         let yaml = serde_saphyr::to_string(&plumb_bob()).unwrap();

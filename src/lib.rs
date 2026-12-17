@@ -25,7 +25,7 @@ pub use ros_file_support::{
     NamedIntrinsicParameters, RosCameraInfo, RosMatrix, RosRegionOfInterest,
 };
 
-#[cfg(feature = "serde-serialize")]
+#[cfg(feature = "ros-yaml")]
 pub use ros_file_support::{from_ros_yaml, to_ros_yaml};
 
 /// Possible errors.
@@ -61,16 +61,16 @@ pub enum Error {
 /// This type does not expose the YAML library used internally, so that the
 /// library can be changed without breaking the public API. It is only
 /// constructed by `from_ros_yaml()` and `to_ros_yaml()`, which require the
-/// `serde-serialize` feature.
+/// `ros-yaml` feature.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct YamlError {
-    #[cfg(feature = "serde-serialize")]
+    #[cfg(feature = "ros-yaml")]
     msg: String,
 }
 
 impl YamlError {
-    #[cfg(feature = "serde-serialize")]
+    #[cfg(feature = "ros-yaml")]
     pub(crate) fn new(msg: String) -> Self {
         Self { msg }
     }
@@ -78,8 +78,8 @@ impl YamlError {
     /// A human-readable, single-line description of what went wrong,
     /// including the location in the input where available.
     ///
-    /// Requires the `serde-serialize` feature.
-    #[cfg(feature = "serde-serialize")]
+    /// Requires the `ros-yaml` feature.
+    #[cfg(feature = "ros-yaml")]
     pub fn message(&self) -> &str {
         &self.msg
     }
@@ -87,13 +87,13 @@ impl YamlError {
 
 impl core::fmt::Display for YamlError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        #[cfg(feature = "serde-serialize")]
+        #[cfg(feature = "ros-yaml")]
         {
             f.write_str(&self.msg)
         }
-        #[cfg(not(feature = "serde-serialize"))]
+        #[cfg(not(feature = "ros-yaml"))]
         {
-            // Never constructed without the `serde-serialize` feature.
+            // Never constructed without the `ros-yaml` feature.
             let _ = f;
             Ok(())
         }

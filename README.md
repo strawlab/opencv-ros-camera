@@ -39,16 +39,17 @@ In greater detail:
   and camera pose handled by [the `ExtrinsicParameters` struct from
   `cam-geom`](https://docs.rs/cam-geom/latest/cam_geom/struct.ExtrinsicParameters.html).
   (See the example below.)
-- When compiled with the `serde-serialize` feature, read camera calibrations
+- When compiled with the `ros-yaml` feature, read camera calibrations
   saved by ROS 1 or ROS 2, e.g. by the `camera_calibration` calibrator or in
   `~/.ros/camera_info/camera_name.yaml`, with
   [`from_ros_yaml`](fn.from_ros_yaml.html), and write them in the same format
-  with [`to_ros_yaml`](fn.to_ros_yaml.html).
+  with [`to_ros_yaml`](fn.to_ros_yaml.html). (Before version 0.18, this
+  feature was called `serde-serialize`.)
 - When compiled with the `serde` feature, read and write the
   [`RosOpenCvIntrinsics`](struct.RosOpenCvIntrinsics.html) struct using
   serde. This works without the standard library or an allocator, e.g. with
   [postcard](https://crates.io/crates/postcard) on embedded devices. (The
-  `serde-serialize` feature includes this.) The serialized form is
+  `ros-yaml` feature includes this.) The serialized form is
   documented and only changes in breaking releases.
 
 ## Skew: use zero
@@ -104,8 +105,8 @@ let lookat = Vector3::new(0.0, 0.0, 0.0);
 let up = Unit::new_normalize(Vector3::new(0.0, 0.0, 1.0));
 let pose = cam_geom::ExtrinsicParameters::from_view(&camcenter, &lookat, &up);
 
-// We need the `serde-serialize` feature for the `from_ros_yaml` function.
-#[cfg(feature = "serde-serialize")]
+// We need the `ros-yaml` feature for the `from_ros_yaml` function.
+#[cfg(feature = "ros-yaml")]
 {
     let from_ros = opencv_ros_camera::from_ros_yaml(&yaml_buf[..]).unwrap();
 
@@ -129,7 +130,7 @@ Run unit tests with:
 ```notest
 cargo test
 cargo test --no-default-features --features serde
-cargo test --features serde-serialize
+cargo test --features ros-yaml
 ```
 
 ## Code of conduct
