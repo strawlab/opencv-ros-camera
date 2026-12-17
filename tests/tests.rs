@@ -119,3 +119,68 @@ mod postcard_tests {
         }
     }
 }
+
+/// Error messages when deserializing `RosOpenCvIntrinsics` fails, for both the
+/// map form (YAML here) and the sequence form (serde's in-memory deserializer).
+#[cfg(feature = "serde-serialize")]
+mod deserialize_error_tests {
+    use opencv_ros_camera::*;
+    use serde::Deserialize;
+    use serde::de::IntoDeserializer;
+    use serde::de::value::{Error, SeqDeserializer};
+
+    const P: &str = "p: [1, 0, 0, 0, 1, 0, 2, 3, 1, 0, 0, 0]";
+    const K: &str = "k: [1, 0, 0, 0, 1, 0, 2, 3, 1]";
+    const D: &str = "distortion: [0, 0, 0, 0, 0]";
+    const RECT: &str = "rect: [1, 0, 0, 0, 1, 0, 0, 0, 1]";
+
+    fn from_yaml(lines: &[&str]) -> std::result::Result<RosOpenCvIntrinsics<f64>, String> {
+        serde_saphyr::from_str(&lines.join("\n")).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn complete_map_deserializes() {
+        let cam = from_yaml(&[P, K, D, RECT]).unwrap();
+        assert_eq!(cam.cx(), 2.0);
+    }
+
+    #[test]
+    fn missing_field_is_named() {
+        let msg = from_yaml(&[P, K, D]).unwrap_err();
+        assert!(msg.contains("missing field `rect`"), "{msg}");
+    }
+
+    #[test]
+    fn unknown_field_lists_expected_fields() {
+        let msg = from_yaml(&[P, K, D, RECT, "foo: 1"]).unwrap_err();
+        assert!(
+            msg.contains("unknown field `foo`, expected one of `p`, `k`, `distortion`, `rect`"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn non_invertible_rect_is_explained() {
+        let msg = from_yaml(&[P, K, D, "rect: [0, 0, 0, 0, 0, 0, 0, 0, 0]"]).unwrap_err();
+        assert!(
+            msg.contains(
+                "invalid value: non-invertible matrix, expected an invertible `rect` matrix"
+            ),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn short_sequence_reports_length_and_expectation() {
+        let p = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 3.0, 1.0, 0.0, 0.0, 0.0];
+        let k = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 3.0, 1.0];
+        let de: SeqDeserializer<_, Error> = vec![p, k].into_deserializer();
+        let msg = RosOpenCvIntrinsics::<f64>::deserialize(de)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            msg,
+            "invalid length 2, expected struct RosOpenCvIntrinsics with 4 elements"
+        );
+    }
+}

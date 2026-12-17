@@ -774,6 +774,25 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
             core::marker::PhantomData<&'de R2>,
         );
 
+        /// What a sequence of the wrong length is reported against.
+        const EXPECTED_SEQ: &str = "struct RosOpenCvIntrinsics with 4 elements";
+
+        /// Build the intrinsics, reporting a non-invertible `rect`, the only
+        /// way `from_components` can fail, as an invalid value.
+        fn build<R2: RealField, E: de::Error>(
+            p: SMatrix<R2, 3, 4>,
+            k: SMatrix<R2, 3, 3>,
+            distortion: Distortion<R2>,
+            rect: SMatrix<R2, 3, 3>,
+        ) -> core::result::Result<RosOpenCvIntrinsics<R2>, E> {
+            RosOpenCvIntrinsics::from_components(p, k, distortion, rect).map_err(|_| {
+                E::invalid_value(
+                    de::Unexpected::Other("non-invertible matrix"),
+                    &"an invertible `rect` matrix",
+                )
+            })
+        }
+
         impl<'de, R2: RealField + serde::Deserialize<'de>> serde::de::Visitor<'de>
             for IntrinsicParametersVisitor<'de, R2>
         {
@@ -792,19 +811,17 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
             {
                 let p = seq
                     .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+                    .ok_or_else(|| de::Error::invalid_length(0, &EXPECTED_SEQ))?;
                 let k = seq
                     .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(1, &self))?;
+                    .ok_or_else(|| de::Error::invalid_length(1, &EXPECTED_SEQ))?;
                 let distortion = seq
                     .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(1, &self))?;
+                    .ok_or_else(|| de::Error::invalid_length(2, &EXPECTED_SEQ))?;
                 let rect = seq
                     .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(1, &self))?;
-                // Ok(RosOpenCvIntrinsics::from_components(p, k, distortion, rect))
-                RosOpenCvIntrinsics::from_components(p, k, distortion, rect)
-                    .map_err(de::Error::custom)
+                    .ok_or_else(|| de::Error::invalid_length(3, &EXPECTED_SEQ))?;
+                build(p, k, distortion, rect)
             }
 
             fn visit_map<V>(
@@ -851,8 +868,7 @@ impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
                 let distortion =
                     distortion.ok_or_else(|| de::Error::missing_field("distortion"))?;
                 let rect = rect.ok_or_else(|| de::Error::missing_field("rect"))?;
-                RosOpenCvIntrinsics::from_components(p, k, distortion, rect)
-                    .map_err(de::Error::custom)
+                build(p, k, distortion, rect)
             }
         }
 
