@@ -55,4 +55,4 @@ rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "forbid"
 
 [package.metadata.docs.rs]
-features = ["serde-serialize"]
+all-features = true
