@@ -494,6 +494,14 @@ mod rational_polynomial_tests {
     }
 
     #[test]
+    fn undistort_to_convergence_inverts_distort() {
+        let distorted = Pixels::new(points(&DISTORTED));
+        let undistorted = intrinsics().undistort_ext(&distorted, TermCriteria::Eps(1e-9));
+        let diff = max_abs_diff(&undistorted.data, &points(&UNDISTORTED));
+        assert!(diff < 1e-6, "{diff}");
+    }
+
+    #[test]
     fn rational_model_with_zero_denominator_terms_equals_plumb_bob() {
         let [k1, k2, p1, p2, k3, ..] = D;
         let [fx, fy, cx, cy] = K;

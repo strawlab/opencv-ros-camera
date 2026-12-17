@@ -494,17 +494,16 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
                         + t2.clone() * (r2.clone() + two.clone() * x.clone() * x.clone());
                     let delta_y = t1.clone() * (r2.clone() + two.clone() * y.clone() * y.clone())
                         + two.clone() * t2.clone() * x.clone() * y.clone();
-                    let xp0 = x.clone() * cdist.clone() + delta_x.clone();
-                    let yp0 = y.clone() * cdist.clone() + delta_y.clone();
-
-                    let xywt = self.cache.rti.clone() * Vector3::new(xp0, yp0, one.clone());
-                    let xp = xywt[0].clone() / xywt[2].clone();
-                    let yp = xywt[1].clone() / xywt[2].clone();
-
-                    let up = x.clone() * fxp.clone() + cxp.clone();
-                    let vp = y.clone() * fyp.clone() + cyp.clone();
-
-                    let error = (Vector2::new(xp, yp) - Vector2::new(up, vp)).norm();
+                    // As in OpenCV: distort the current estimate again and
+                    // compare it, in pixels, with the input point.
+                    let u = (x.clone() * cdist.clone() + delta_x) * fx.clone() + cx.clone();
+                    let v = (y.clone() * cdist.clone() + delta_y) * fy.clone() + cy.clone();
+                    let error = (Vector2::new(u, v)
+                        - Vector2::new(
+                            distorted.data[(i, 0)].clone(),
+                            distorted.data[(i, 1)].clone(),
+                        ))
+                    .norm();
                     if error < convert(eps) {
                         break;
                     }
@@ -1080,6 +1079,8 @@ fn _test_intrinsics_is_deserialize() {
 pub enum TermCriteria {
     /// The maximum number of iterations.
     MaxIter(usize),
-    /// The desired accuracy at which the iterative algorithm stops.
+    /// Iterate until distorting the estimate again lands within this many
+    /// pixels of the input point. There is no iteration limit, so use
+    /// [`MaxIter`](Self::MaxIter) if convergence is not certain.
     Eps(f64),
 }
