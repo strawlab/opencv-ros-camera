@@ -51,6 +51,18 @@ In greater detail:
   `serde-serialize` feature includes this.) The serialized form is
   documented and only changes in breaking releases.
 
+## Skew: use zero
+
+Calibrations should constrain skew to zero. Real cameras have essentially no
+skew, which would need sensor rows and columns that are not perpendicular.
+(Anamorphic lenses only change the aspect ratio, `fx != fy`.) OpenCV's and
+ROS's calibrators do not estimate skew, and this crate supports it only
+partly: the distortion models have no skew. Skew mostly arises when a
+calibration estimates it freely, e.g. by DLT, where it absorbs noise. See
+[Skew and translation in
+`P`](struct.RosOpenCvIntrinsics.html#skew-and-translation-in-p) for the
+details.
+
 ## Example: read a ROS YAML file and create a `cam_geom::Camera` from it
 
 Let's say we have a YAML file saved by the ROS

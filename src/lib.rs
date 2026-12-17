@@ -165,6 +165,39 @@ pub type Result<T> = core::result::Result<T, Error>;
 ///
 /// See the [module-level documentation for more information](crate).
 ///
+/// # Skew and translation in `P`
+///
+/// Skew is only partly supported, and calibrations should constrain it to
+/// zero (see the crate documentation). The distortion models, like
+/// OpenCV's, have no skew. [`distort`] and
+/// [`undistort`] use only the focal lengths, principal points and (for `P`)
+/// translation of `P` and `K`:
+///
+/// - The skew of `K`, `K[(0, 1)]`, is ignored entirely.
+/// - The skew of `P`, `P[(0, 1)]`, is used by the linear model
+///   ([`camera_to_undistorted_pixel`] and [`undistorted_pixel_to_camera`]),
+///   but [`distort`] does not remove it. So with distortion,
+///   [`camera_to_pixel`](IntrinsicParameters::camera_to_pixel) distorts the
+///   sheared normalized coordinates `(x + P[(0, 1)] / P[(0, 0)] * y, y)`.
+///   Models with skew after the distortion, like `alpha_c` of the Camera
+///   Calibration Toolbox for Matlab (and so MultiCamSelfCal), give different
+///   results. Without distortion, the two agree. Intrinsics with skew in `P`
+///   have [`is_opencv_compatible`](Self::is_opencv_compatible) set to
+///   `false`.
+/// - The translation of `P`, `(P[(0, 3)], P[(1, 3)])` (non-zero for the
+///   second camera of a stereo pair), is subtracted by [`distort`] but not
+///   added back by [`undistort`], as in ROS's `image_geometry`
+///   (`unrectifyPoint()` and `rectifyPoint()`). So with translation,
+///   `undistort(distort(u))` is `u` minus the translation, and the rays of
+///   [`pixel_to_camera`](IntrinsicParameters::pixel_to_camera) do not pass
+///   through the points [`camera_to_pixel`](IntrinsicParameters::camera_to_pixel)
+///   projected.
+///
+/// [`distort`]: Self::distort
+/// [`undistort`]: Self::undistort
+/// [`camera_to_undistorted_pixel`]: Self::camera_to_undistorted_pixel
+/// [`undistorted_pixel_to_camera`]: Self::undistorted_pixel_to_camera
+///
 /// # Serde representation
 ///
 /// With the `serde` feature, the intrinsics serialize as a struct
@@ -271,7 +304,8 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// Construct intrinsics from individual parameters with no distortion.
     ///
     /// `fx` and `fy` are the horizontal and vertical focal lengths. `skew` is
-    /// the pixel skew (typically near zero). `cx` and `cy` are the center of the
+    /// the pixel skew, which should be zero (see [Skew and translation in
+    /// `P`](Self#skew-and-translation-in-p)). `cx` and `cy` are the center of the
     /// optical axis in pixel coordinates.
     #[inline]
     pub fn from_params(fx: R, skew: R, fy: R, cx: R, cy: R) -> Self {
@@ -281,7 +315,8 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// Construct intrinsics from individual parameters.
     ///
     /// `fx` and `fy` are the horizontal and vertical focal lengths. `skew` is
-    /// the pixel skew (typically near zero). `cx` and `cy` are the center of the
+    /// the pixel skew, which should be zero (see [Skew and translation in
+    /// `P`](Self#skew-and-translation-in-p)). `cx` and `cy` are the center of the
     /// optical axis in pixel coordinates. `distortion` is a vector of the
     /// distortion terms.
     pub fn from_params_with_distortion(
@@ -320,6 +355,9 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// This takes coordinates from, e.g., a linear camera model and warps them
     /// into their distorted counterparts. This distortion thus models the
     /// action of a real lens.
+    ///
+    /// See [Skew and translation in `P`](Self#skew-and-translation-in-p) for
+    /// what this does with skew and with the translation of `P`.
     pub fn distort<NPTS, IN>(
         &self,
         undistorted: &UndistortedPixels<R, NPTS, IN>,
@@ -401,6 +439,9 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     ///
     /// This method calls [undistort_ext](Self::undistort_ext) using the default
     /// termination criteria.
+    ///
+    /// See [Skew and translation in `P`](Self#skew-and-translation-in-p) for
+    /// what this does with skew and with the translation of `P`.
     pub fn undistort<NPTS, IN>(
         &self,
         distorted: &Pixels<R, NPTS, IN>,
@@ -422,6 +463,9 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     ///
     /// If the termination criteria are not specified, the default of five
     /// iterations is used.
+    ///
+    /// See [Skew and translation in `P`](Self#skew-and-translation-in-p) for
+    /// what this does with skew and with the translation of `P`.
     #[expect(
         clippy::many_single_char_names,
         reason = "variable names follow the OpenCV distortion equations"
