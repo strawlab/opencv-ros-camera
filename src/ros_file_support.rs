@@ -5,7 +5,7 @@ use std::io::Read;
 
 use na::{
     allocator::Allocator,
-    core::{Matrix3, OMatrix, RowVector5, SMatrix, dimension::DimMin},
+    core::{Matrix3, OMatrix, SMatrix, dimension::DimMin},
 };
 
 use na::{DefaultAllocator, DimName, RealField};
@@ -13,7 +13,9 @@ use nalgebra as na;
 
 #[cfg(feature = "serde-serialize")]
 use crate::YamlError;
-use crate::{Error, Result, RosOpenCvIntrinsics, UnknownDistortionModel};
+use crate::{
+    Distortion, DistortionModel, Error, Result, RosOpenCvIntrinsics, UnknownDistortionModel,
+};
 
 #[cfg(feature = "serde-serialize")]
 use serde::{Deserialize, Serialize};
@@ -58,8 +60,8 @@ pub struct RosCameraInfo<R: RealField> {
     /// The camera matrix `k`.
     pub camera_matrix: RosMatrix<R>,
     /// The name of the distortion model, or `None` if the file does not give
-    /// one, in which case ROS assumes `plumb_bob`. Only `plumb_bob` is
-    /// supported.
+    /// one, in which case ROS assumes `plumb_bob`. The supported models are
+    /// listed in [`DistortionModel`].
     #[cfg_attr(
         feature = "serde-serialize",
         serde(default, skip_serializing_if = "Option::is_none")
@@ -116,21 +118,14 @@ pub struct RosRegionOfInterest {
 impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
     fn from(orig: NamedIntrinsicParameters<R>) -> Self {
         let d = &orig.intrinsics.distortion;
-
-        let distortion = vec![
-            d.radial1(),
-            d.radial2(),
-            d.tangential1(),
-            d.tangential2(),
-            d.radial3(),
-        ];
+        let coefficients = d.coefficients();
         Self {
             image_width: orig.width,
             image_height: orig.height,
             camera_name: orig.name,
             camera_matrix: to_ros(orig.intrinsics.k),
-            distortion_model: Some("plumb_bob".to_string()),
-            distortion_coefficients: to_ros_matrix(1, 5, distortion.as_slice()),
+            distortion_model: Some(d.model().ros_name().to_string()),
+            distortion_coefficients: to_ros_matrix(1, coefficients.len(), coefficients),
             rectification_matrix: to_ros(orig.intrinsics.rect),
             projection_matrix: to_ros(orig.intrinsics.p),
             binning_x: orig.binning_x,
@@ -300,18 +295,18 @@ impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
             let p = get_nalgebra_matrix(&ros_camera.projection_matrix)?;
             let k: SMatrix<R, 3, 3> = get_nalgebra_matrix(&ros_camera.camera_matrix)?;
             // As in ROS, a missing distortion model means plumb bob.
-            match ros_camera.distortion_model {
-                None => {}
-                Some(ref model) if model == "plumb_bob" => {}
-                Some(model) => {
-                    return Err(Error::UnknownDistortionModel(UnknownDistortionModel::new(
-                        model,
-                    )));
-                }
+            let model = match ros_camera.distortion_model {
+                None => DistortionModel::PlumbBob,
+                Some(name) => DistortionModel::from_ros_name(&name).ok_or_else(|| {
+                    Error::UnknownDistortionModel(UnknownDistortionModel::new(name))
+                })?,
+            };
+            let d = &ros_camera.distortion_coefficients;
+            if d.rows != 1 || d.cols != d.data.len() {
+                return Err(Error::BadMatrixSize);
             }
-            let d: RowVector5<R> = get_nalgebra_matrix(&ros_camera.distortion_coefficients)?;
+            let distortion = Distortion::new(model, &d.data)?;
             let rect: Matrix3<R> = get_nalgebra_matrix(&ros_camera.rectification_matrix)?;
-            let distortion = crate::Distortion::from_opencv_vec(d.transpose());
             RosOpenCvIntrinsics::from_components(p, k, distortion, rect)?
         };
         Ok(NamedIntrinsicParameters {

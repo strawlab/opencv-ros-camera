@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use nalgebra::{
-    DefaultAllocator, Dim, Matrix3, OMatrix, RealField, SMatrix, U1, U2, U3, Vector2, Vector3,
-    Vector5,
+    DefaultAllocator, Dim, Matrix3, OMatrix, RealField, SMatrix, SVector, U1, U2, U3, Vector2,
+    Vector3, Vector5,
     allocator::Allocator,
     base::storage::{Owned, Storage},
     convert, one, zero,
@@ -118,7 +118,7 @@ impl UnknownDistortionModel {
         Self { name }
     }
 
-    /// The name of the distortion model, e.g. `rational_polynomial`.
+    /// The name of the distortion model, e.g. `equidistant`.
     ///
     /// Requires the `std` feature.
     #[cfg(feature = "std")]
@@ -148,8 +148,9 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// A perspective camera model with distortion compatible with OpenCV and ROS.
 ///
 /// This camera model is compatible with OpenCV and ROS, including stereo
-/// rectification and Brown-Conrady
-/// [distortion](https://en.wikipedia.org/wiki/Distortion_(optics)). To load
+/// rectification and the plumb bob (Brown-Conrady) and rational polynomial
+/// [distortion](https://en.wikipedia.org/wiki/Distortion_(optics)) models
+/// (see [`DistortionModel`]). To load
 /// from a ROS YAML file, see the [`from_ros_yaml`](fn.from_ros_yaml.html)
 /// function.
 ///
@@ -325,11 +326,9 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         let two: R = convert(2.0);
 
         let d = &self.distortion;
-        let k1 = d.radial1();
-        let k2 = d.radial2();
+        let [k1, k2, k3, k4, k5, k6] = d.radial_terms();
         let p1 = d.tangential1();
         let p2 = d.tangential2();
-        let k3 = d.radial3();
 
         let k = &self.k;
         let kfx = k[(0, 0)].clone();
@@ -351,10 +350,16 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
             let r6 = r4.clone() * r2.clone();
             let a1 = two.clone() * xp.clone() * yp.clone();
 
-            let barrel = one.clone()
+            // For the plumb bob model k4 = k5 = k6 = 0, so the denominator is
+            // exactly 1.
+            let barrel = (one.clone()
                 + k1.clone() * r2.clone()
                 + k2.clone() * r4.clone()
-                + k3.clone() * r6.clone();
+                + k3.clone() * r6.clone())
+                / (one.clone()
+                    + k4.clone() * r2.clone()
+                    + k5.clone() * r4.clone()
+                    + k6.clone() * r6.clone());
             let xpp = xp.clone() * barrel.clone()
                 + p1.clone() * a1.clone()
                 + p2.clone() * (r2.clone() + two.clone() * (xp.clone() * xp.clone()));
@@ -436,6 +441,7 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         let cyp = p[(1, 2)].clone();
 
         let d = &self.distortion;
+        let [k1, k2, k3, k4, k5, k6] = d.radial_terms();
 
         let t1 = d.tangential1();
         let t2 = d.tangential2();
@@ -461,9 +467,13 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
                 }
 
                 let r2 = x.clone() * x.clone() + y.clone() * y.clone();
-                let icdist = one.clone()
+                // For the plumb bob model k4 = k5 = k6 = 0, so the numerator is
+                // exactly 1.
+                let icdist = (one.clone()
+                    + ((k6.clone() * r2.clone() + k5.clone()) * r2.clone() + k4.clone())
+                        * r2.clone())
                     / (one.clone()
-                        + ((d.radial3() * r2.clone() + d.radial2()) * r2.clone() + d.radial1())
+                        + ((k3.clone() * r2.clone() + k2.clone()) * r2.clone() + k1.clone())
                             * r2.clone());
                 let delta_x = two.clone() * t1.clone() * x.clone() * y.clone()
                     + t2.clone() * (r2.clone() + two.clone() * x.clone() * x.clone());
@@ -474,9 +484,12 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
 
                 if let TermCriteria::Eps(eps) = criteria {
                     let r2 = x.clone() * x.clone() + y.clone() * y.clone();
-                    let cdist = one.clone()
-                        + ((d.radial3() * r2.clone() + d.radial2()) * r2.clone() + d.radial1())
-                            * r2.clone();
+                    let cdist = (one.clone()
+                        + ((k3.clone() * r2.clone() + k2.clone()) * r2.clone() + k1.clone())
+                            * r2.clone())
+                        / (one.clone()
+                            + ((k6.clone() * r2.clone() + k5.clone()) * r2.clone() + k4.clone())
+                                * r2.clone());
                     let delta_x = two.clone() * t1.clone() * x.clone() * y.clone()
                         + t2.clone() * (r2.clone() + two.clone() * x.clone() * x.clone());
                     let delta_y = t1.clone() * (r2.clone() + two.clone() * y.clone() * y.clone())
@@ -627,97 +640,212 @@ fn intrinsics_roundtrip() {
     assert_eq!(i, i2);
 }
 
-/// Specifies distortion using the Brown-Conrady "plumb bob" model.
+/// A lens distortion model of the OpenCV pinhole camera.
+///
+/// The names are those ROS uses in `sensor_msgs/CameraInfo`. More models may
+/// be added in future releases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DistortionModel {
+    /// The Brown-Conrady "plumb bob" model with 5 coefficients, `[k1, k2, p1,
+    /// p2, k3]`.
+    PlumbBob,
+    /// The rational polynomial model with 8 coefficients, `[k1, k2, p1, p2,
+    /// k3, k4, k5, k6]`. The radial term is `(1 + k1 r² + k2 r⁴ + k3 r⁶) /
+    /// (1 + k4 r² + k5 r⁴ + k6 r⁶)`.
+    RationalPolynomial,
+}
+
+impl DistortionModel {
+    /// The model's name in ROS, e.g. `plumb_bob`.
+    pub fn ros_name(self) -> &'static str {
+        match self {
+            DistortionModel::PlumbBob => "plumb_bob",
+            DistortionModel::RationalPolynomial => "rational_polynomial",
+        }
+    }
+
+    /// The model with the given ROS name, if it is supported.
+    pub fn from_ros_name(name: &str) -> Option<Self> {
+        match name {
+            "plumb_bob" => Some(DistortionModel::PlumbBob),
+            "rational_polynomial" => Some(DistortionModel::RationalPolynomial),
+            _ => None,
+        }
+    }
+
+    /// The number of coefficients the model has.
+    pub fn num_coefficients(self) -> usize {
+        match self {
+            DistortionModel::PlumbBob => 5,
+            DistortionModel::RationalPolynomial => 8,
+        }
+    }
+}
+
+/// Lens distortion: a [`DistortionModel`] and its coefficients.
+///
+/// The coefficients are in OpenCV order, `[k1, k2, p1, p2, k3, k4, k5, k6]`,
+/// truncated to the model's length. The first five mean the same in every
+/// model, so the [`radial1`](Self::radial1) to [`radial3`](Self::radial3)
+/// and [`tangential1`](Self::tangential1) and
+/// [`tangential2`](Self::tangential2) accessors work for all of them.
+///
+/// With serde, the model is part of the serialized form, e.g.
+/// `{"plumb_bob": [k1, k2, p1, p2, k3]}` in JSON.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct Distortion<R: RealField>(Vector5<R>);
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+pub struct Distortion<R: RealField>(Coefficients<R>);
+
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "snake_case")
+)]
+enum Coefficients<R: RealField> {
+    PlumbBob(Vector5<R>),
+    RationalPolynomial(SVector<R, 8>),
+}
 
 impl<R: RealField> Distortion<R> {
-    /// Build from a vector ordered `[radial1, radial2, tangential1, tangential2, radial3]`.
+    /// The plumb bob model, from a vector ordered `[k1, k2, p1, p2, k3]`.
     #[inline]
     pub fn from_opencv_vec(v: Vector5<R>) -> Self {
-        Distortion(v)
+        Distortion(Coefficients::PlumbBob(v))
     }
 
-    /// OpenCV ordered vector of distortion terms.
-    ///
-    /// The order is `[radial1, radial2, tangential1, tangential2, radial3]`.
+    /// The rational polynomial model, from a vector ordered `[k1, k2, p1, p2,
+    /// k3, k4, k5, k6]`.
     #[inline]
-    pub fn opencv_vec(&self) -> &Vector5<R> {
-        &self.0
+    pub fn rational_polynomial(v: SVector<R, 8>) -> Self {
+        Distortion(Coefficients::RationalPolynomial(v))
     }
 
-    /// Construct a zero distortion model.
+    /// The given model, with coefficients in OpenCV order.
+    ///
+    /// Returns `Err(Error::BadMatrixSize)` if the number of coefficients does
+    /// not match the model.
+    pub fn new(model: DistortionModel, coefficients: &[R]) -> Result<Self> {
+        if coefficients.len() != model.num_coefficients() {
+            return Err(Error::BadMatrixSize);
+        }
+        Ok(match model {
+            DistortionModel::PlumbBob => {
+                Self::from_opencv_vec(Vector5::from_column_slice(coefficients))
+            }
+            DistortionModel::RationalPolynomial => {
+                Self::rational_polynomial(SVector::from_column_slice(coefficients))
+            }
+        })
+    }
+
+    /// The plumb bob model with all coefficients zero, i.e. no distortion.
     #[inline]
     pub fn zero() -> Self {
-        Distortion(Vector5::new(zero(), zero(), zero(), zero(), zero()))
+        Self::from_opencv_vec(Vector5::zeros())
+    }
+
+    /// The distortion model.
+    pub fn model(&self) -> DistortionModel {
+        match self.0 {
+            Coefficients::PlumbBob(_) => DistortionModel::PlumbBob,
+            Coefficients::RationalPolynomial(_) => DistortionModel::RationalPolynomial,
+        }
+    }
+
+    /// The coefficients, in OpenCV order.
+    pub fn coefficients(&self) -> &[R] {
+        match &self.0 {
+            Coefficients::PlumbBob(v) => v.as_slice(),
+            Coefficients::RationalPolynomial(v) => v.as_slice(),
+        }
+    }
+
+    /// The coefficients, in OpenCV order (mutable reference).
+    pub fn coefficients_mut(&mut self) -> &mut [R] {
+        match &mut self.0 {
+            Coefficients::PlumbBob(v) => v.as_mut_slice(),
+            Coefficients::RationalPolynomial(v) => v.as_mut_slice(),
+        }
     }
 
     /// The first radial distortion term, sometimes called `k1`.
     #[inline]
     pub fn radial1(&self) -> R {
-        self.0[0].clone()
+        self.coefficients()[0].clone()
     }
 
     /// The first radial distortion term, sometimes called `k1` (mutable reference).
     #[inline]
     pub fn radial1_mut(&mut self) -> &mut R {
-        &mut self.0[0]
+        &mut self.coefficients_mut()[0]
     }
 
     /// The second radial distortion term, sometimes called `k2`.
     #[inline]
     pub fn radial2(&self) -> R {
-        self.0[1].clone()
+        self.coefficients()[1].clone()
     }
 
     /// The second radial distortion term, sometimes called `k2` (mutable reference).
     #[inline]
     pub fn radial2_mut(&mut self) -> &mut R {
-        &mut self.0[1]
+        &mut self.coefficients_mut()[1]
     }
 
     /// The first tangential distortion term, sometimes called `p1`.
     #[inline]
     pub fn tangential1(&self) -> R {
-        self.0[2].clone()
+        self.coefficients()[2].clone()
     }
 
     /// The first tangential distortion term, sometimes called `p1` (mutable reference).
     #[inline]
     pub fn tangential1_mut(&mut self) -> &mut R {
-        &mut self.0[2]
+        &mut self.coefficients_mut()[2]
     }
 
     /// The second tangential distortion term, sometimes called `p2`.
     #[inline]
     pub fn tangential2(&self) -> R {
-        self.0[3].clone()
+        self.coefficients()[3].clone()
     }
 
     /// The second tangential distortion term, sometimes called `p2` (mutable reference).
     #[inline]
     pub fn tangential2_mut(&mut self) -> &mut R {
-        &mut self.0[3]
+        &mut self.coefficients_mut()[3]
     }
 
     /// The third radial distortion term, sometimes called `k3`.
     #[inline]
     pub fn radial3(&self) -> R {
-        self.0[4].clone()
+        self.coefficients()[4].clone()
     }
 
     /// The third radial distortion term, sometimes called `k3` (mutable reference).
     #[inline]
     pub fn radial3_mut(&mut self) -> &mut R {
-        &mut self.0[4]
+        &mut self.coefficients_mut()[4]
     }
 
     /// Return `true` if there is approximately zero distortion, else `false`.
     pub fn is_linear(&self) -> bool {
-        let v = &self.0;
-        let sum_squared = v.dot(v);
+        let sum_squared = self
+            .coefficients()
+            .iter()
+            .fold(R::zero(), |acc, c| acc + c.clone() * c.clone());
         sum_squared < nalgebra::convert(1e-16)
+    }
+
+    /// The radial terms `[k1, k2, k3, k4, k5, k6]`, with terms the model
+    /// lacks set to zero. With `k4 = k5 = k6 = 0` the rational polynomial
+    /// model is the plumb bob model.
+    fn radial_terms(&self) -> [R; 6] {
+        let c = self.coefficients();
+        let get = |i: usize| c.get(i).cloned().unwrap_or_else(R::zero);
+        [get(0), get(1), get(4), get(5), get(6), get(7)]
     }
 }
 

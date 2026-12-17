@@ -131,7 +131,7 @@ mod deserialize_error_tests {
 
     const P: &str = "p: [1, 0, 0, 0, 1, 0, 2, 3, 1, 0, 0, 0]";
     const K: &str = "k: [1, 0, 0, 0, 1, 0, 2, 3, 1]";
-    const D: &str = "distortion: [0, 0, 0, 0, 0]";
+    const D: &str = "distortion: {plumb_bob: [0, 0, 0, 0, 0]}";
     const RECT: &str = "rect: [1, 0, 0, 0, 1, 0, 0, 0, 1]";
 
     fn from_yaml(lines: &[&str]) -> std::result::Result<RosOpenCvIntrinsics<f64>, String> {
@@ -196,13 +196,21 @@ mod ros_format_tests {
         from_ros_yaml(std::fs::File::open(path).unwrap())
     }
 
-    /// `camera.yaml` with the given top-level keys removed.
+    /// `camera.yaml` with the given top-level keys (and their nested lines)
+    /// removed.
     fn camera_yaml_without(keys: &[&str]) -> String {
-        include_str!("ros/camera.yaml")
-            .lines()
-            .filter(|line| !keys.iter().any(|k| line.starts_with(&format!("{k}:"))))
-            .map(|line| format!("{line}\n"))
-            .collect()
+        let mut out = String::new();
+        let mut skipping = false;
+        for line in include_str!("ros/camera.yaml").lines() {
+            if !line.starts_with(' ') {
+                skipping = keys.iter().any(|k| line.starts_with(&format!("{k}:")));
+            }
+            if !skipping {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out
     }
 
     #[test]
@@ -252,15 +260,47 @@ mod ros_format_tests {
 
     #[test]
     fn unsupported_distortion_model_is_named() {
-        let err = read("ros2-rational-polynomial.yaml").unwrap_err();
+        let yaml = camera_yaml_without(&["distortion_model", "distortion_coefficients"])
+            + "distortion_model: equidistant\n"
+            + "distortion_coefficients: {rows: 1, cols: 4, data: [0, 0, 0, 0]}\n";
+        let err = from_ros_yaml::<f64, _>(yaml.as_bytes()).unwrap_err();
         let Error::UnknownDistortionModel(model) = &err else {
             panic!("unexpected error: {err:?}");
         };
-        assert_eq!(model.name(), "rational_polynomial");
+        assert_eq!(model.name(), "equidistant");
+        assert_eq!(err.to_string(), "unknown distortion model `equidistant`");
+    }
+
+    #[test]
+    fn rational_polynomial_is_read() {
+        let named = read("ros2-rational-polynomial.yaml").unwrap();
+        let d = &named.intrinsics.distortion;
+        assert_eq!(d.model(), DistortionModel::RationalPolynomial);
+        assert_eq!(d.coefficients(), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+        let info = RosCameraInfo::from(named);
         assert_eq!(
-            err.to_string(),
-            "unknown distortion model `rational_polynomial`"
+            info.distortion_model.as_deref(),
+            Some("rational_polynomial")
         );
+        assert_eq!(
+            (
+                info.distortion_coefficients.rows,
+                info.distortion_coefficients.cols
+            ),
+            (1, 8)
+        );
+    }
+
+    #[test]
+    fn wrong_number_of_coefficients_is_rejected() {
+        for (model, n) in [("plumb_bob", 8), ("rational_polynomial", 5)] {
+            let data = vec!["0"; n].join(", ");
+            let yaml = camera_yaml_without(&["distortion_model", "distortion_coefficients"])
+                + &format!("distortion_model: {model}\n")
+                + &format!("distortion_coefficients: {{rows: 1, cols: {n}, data: [{data}]}}\n");
+            let err = from_ros_yaml::<f64, _>(yaml.as_bytes()).unwrap_err();
+            assert!(matches!(err, Error::BadMatrixSize), "{model}: {err:?}");
+        }
     }
 
     #[test]
@@ -344,6 +384,7 @@ mod ros_format_tests {
             "camera.yaml",
             "ros2-camera-info-manager.yaml",
             "ros2-binning-roi.yaml",
+            "ros2-rational-polynomial.yaml",
         ] {
             let (read, _, reread) = roundtrip::<f64>(fname);
             assert_eq!(read, reread, "{fname}");
@@ -406,5 +447,154 @@ roi:
         }
         let reread: NamedIntrinsicParameters<f64> = from_ros_yaml(written.as_bytes()).unwrap();
         assert_eq!(reread, bare);
+    }
+}
+
+/// The rational polynomial model against reference values from OpenCV, made
+/// by `opencv/gen_rational_polynomial.py`.
+mod rational_polynomial_tests {
+    use cam_geom::Pixels;
+    use nalgebra::{SMatrix, SVector, Vector5};
+    use opencv_ros_camera::*;
+
+    include!("opencv/rational_polynomial.rs");
+
+    fn intrinsics() -> RosOpenCvIntrinsics<f64> {
+        let [fx, fy, cx, cy] = K;
+        let distortion = Distortion::rational_polynomial(SVector::from(D));
+        RosOpenCvIntrinsics::from_params_with_distortion(fx, 0.0, fy, cx, cy, distortion)
+    }
+
+    /// Fixed-size, as nalgebra has no dynamically sized matrices without
+    /// `std`.
+    fn points<const N: usize>(rows: &[[f64; 2]; N]) -> SMatrix<f64, N, 2> {
+        SMatrix::from_fn(|i, j| rows[i][j])
+    }
+
+    fn max_abs_diff<const N: usize>(a: &SMatrix<f64, N, 2>, b: &SMatrix<f64, N, 2>) -> f64 {
+        (a - b).abs().max()
+    }
+
+    #[test]
+    fn distort_matches_opencv() {
+        let undistorted = UndistortedPixels {
+            data: points(&UNDISTORTED),
+        };
+        let distorted = intrinsics().distort(&undistorted);
+        let diff = max_abs_diff(&distorted.data, &points(&DISTORTED));
+        assert!(diff < 1e-9, "{diff}");
+    }
+
+    #[test]
+    fn undistort_matches_opencv() {
+        let distorted = Pixels::new(points(&DISTORTED));
+        let undistorted = intrinsics().undistort(&distorted);
+        let diff = max_abs_diff(&undistorted.data, &points(&UNDISTORTED_5_ITER));
+        assert!(diff < 1e-9, "{diff}");
+    }
+
+    #[test]
+    fn rational_model_with_zero_denominator_terms_equals_plumb_bob() {
+        let [k1, k2, p1, p2, k3, ..] = D;
+        let [fx, fy, cx, cy] = K;
+        let plumb_bob = RosOpenCvIntrinsics::from_params_with_distortion(
+            fx,
+            0.0,
+            fy,
+            cx,
+            cy,
+            Distortion::from_opencv_vec(Vector5::new(k1, k2, p1, p2, k3)),
+        );
+        let rational = RosOpenCvIntrinsics::from_params_with_distortion(
+            fx,
+            0.0,
+            fy,
+            cx,
+            cy,
+            Distortion::new(
+                DistortionModel::RationalPolynomial,
+                &[k1, k2, p1, p2, k3, 0.0, 0.0, 0.0],
+            )
+            .unwrap(),
+        );
+        let undistorted = UndistortedPixels {
+            data: points(&UNDISTORTED),
+        };
+        assert_eq!(
+            plumb_bob.distort(&undistorted).data,
+            rational.distort(&undistorted).data
+        );
+        let distorted = Pixels::new(points(&DISTORTED));
+        assert_eq!(
+            plumb_bob.undistort(&distorted).data,
+            rational.undistort(&distorted).data
+        );
+    }
+}
+
+/// The [`Distortion`] API itself.
+mod distortion_api_tests {
+    use opencv_ros_camera::*;
+
+    #[test]
+    fn model_names_roundtrip() {
+        for model in [
+            DistortionModel::PlumbBob,
+            DistortionModel::RationalPolynomial,
+        ] {
+            assert_eq!(
+                DistortionModel::from_ros_name(model.ros_name()),
+                Some(model)
+            );
+        }
+        assert_eq!(DistortionModel::from_ros_name("equidistant"), None);
+    }
+
+    #[test]
+    fn new_checks_number_of_coefficients() {
+        let d = Distortion::new(
+            DistortionModel::RationalPolynomial,
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        )
+        .unwrap();
+        assert_eq!(d.model(), DistortionModel::RationalPolynomial);
+        assert_eq!(
+            d.coefficients().len(),
+            DistortionModel::RationalPolynomial.num_coefficients()
+        );
+        // OpenCV order: k1, k2, p1, p2, k3, ...
+        assert_eq!(
+            (
+                d.radial1(),
+                d.radial2(),
+                d.tangential1(),
+                d.tangential2(),
+                d.radial3()
+            ),
+            (1.0, 2.0, 3.0, 4.0, 5.0)
+        );
+        let err = Distortion::new(DistortionModel::PlumbBob, &[0.0f64; 8]).unwrap_err();
+        assert!(matches!(err, Error::BadMatrixSize), "{err:?}");
+    }
+
+    #[test]
+    fn zero_is_linear_plumb_bob() {
+        let d = Distortion::<f64>::zero();
+        assert_eq!(d.model(), DistortionModel::PlumbBob);
+        assert!(d.is_linear());
+    }
+
+    #[cfg(feature = "serde-serialize")]
+    #[test]
+    fn serde_format_is_tagged_with_the_model() {
+        let d = Distortion::new(
+            DistortionModel::RationalPolynomial,
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        )
+        .unwrap();
+        let yaml = serde_saphyr::to_string(&d).unwrap();
+        assert!(yaml.starts_with("rational_polynomial:"), "{yaml}");
+        let back: Distortion<f64> = serde_saphyr::from_str(&yaml).unwrap();
+        assert_eq!(back, d);
     }
 }
