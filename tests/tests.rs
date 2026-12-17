@@ -61,7 +61,7 @@ mod postcard_tests {
             101.0,
             320.0,
             240.0,
-            Distortion::from_opencv_vec(Vector5::new(-0.3, 0.1, 0.001, -0.002, 0.05)),
+            Distortion::plumb_bob(Vector5::new(-0.3, 0.1, 0.001, -0.002, 0.05)),
         );
         let mut buf = [0u8; 256];
         let used = postcard::to_slice(&cam, &mut buf).unwrap();
@@ -535,7 +535,7 @@ mod rational_polynomial_tests {
             fy,
             cx,
             cy,
-            Distortion::from_opencv_vec(Vector5::new(k1, k2, p1, p2, k3)),
+            Distortion::plumb_bob(Vector5::new(k1, k2, p1, p2, k3)),
         );
         let rational = RosOpenCvIntrinsics::from_params_with_distortion(
             fx,
@@ -610,6 +610,13 @@ mod distortion_api_tests {
     }
 
     #[test]
+    #[expect(deprecated, reason = "the deprecated name must keep working")]
+    fn from_opencv_vec_is_plumb_bob() {
+        let v = nalgebra::Vector5::new(0.1, 0.2, 0.3, 0.4, 0.5);
+        assert_eq!(Distortion::from_opencv_vec(v), Distortion::plumb_bob(v));
+    }
+
+    #[test]
     fn zero_is_linear_plumb_bob() {
         let d = Distortion::<f64>::zero();
         assert_eq!(d.model(), DistortionModel::PlumbBob);
@@ -642,7 +649,7 @@ mod serde_format_tests {
     use serde_test::{Configure, Token, assert_de_tokens, assert_de_tokens_error, assert_tokens};
 
     fn plumb_bob() -> RosOpenCvIntrinsics<f64> {
-        let d = Distortion::from_opencv_vec(Vector5::new(0.1, 0.2, 0.3, 0.4, 0.5));
+        let d = Distortion::plumb_bob(Vector5::new(0.1, 0.2, 0.3, 0.4, 0.5));
         RosOpenCvIntrinsics::from_params_with_distortion(100.0, 0.0, 110.0, 320.0, 240.0, d)
     }
 
@@ -891,7 +898,7 @@ mod projection_tests {
                 fy,
                 cx,
                 cy,
-                Distortion::from_opencv_vec(Vector5::new(k1, k2, p1, p2, k3)),
+                Distortion::plumb_bob(Vector5::new(k1, k2, p1, p2, k3)),
             );
             let px = cam.camera_to_pixel(&Points::new(RowVector3::new(x, y, z)));
             let err = rel(px.data[(0, 0)], u).max(rel(px.data[(0, 1)], v));
@@ -935,7 +942,7 @@ mod camera_to_pixel_tests {
              0.0, 0.99, -0.011,
              0.0,  0.0,   1.0,
         );
-        let distortion = Distortion::from_opencv_vec(Vector5::new(-0.2, 0.05, 0.001, -0.002, 0.01));
+        let distortion = Distortion::plumb_bob(Vector5::new(-0.2, 0.05, 0.001, -0.002, 0.01));
         let cam =
             RosOpenCvIntrinsics::from_components(p, k, distortion, rect_t.transpose()).unwrap();
 

@@ -839,8 +839,18 @@ enum Coefficients<R: RealField> {
 impl<R: RealField> Distortion<R> {
     /// The plumb bob model, from a vector ordered `[k1, k2, p1, p2, k3]`.
     #[inline]
-    pub fn from_opencv_vec(v: Vector5<R>) -> Self {
+    pub fn plumb_bob(v: Vector5<R>) -> Self {
         Distortion(Coefficients::PlumbBob(v))
+    }
+
+    /// The plumb bob model, from a vector ordered `[k1, k2, p1, p2, k3]`.
+    #[deprecated(
+        since = "0.18.0",
+        note = "ambiguous now that there is more than one model; use `plumb_bob`"
+    )]
+    #[inline]
+    pub fn from_opencv_vec(v: Vector5<R>) -> Self {
+        Self::plumb_bob(v)
     }
 
     /// The rational polynomial model, from a vector ordered `[k1, k2, p1, p2,
@@ -859,9 +869,7 @@ impl<R: RealField> Distortion<R> {
             return Err(Error::BadMatrixSize);
         }
         Ok(match model {
-            DistortionModel::PlumbBob => {
-                Self::from_opencv_vec(Vector5::from_column_slice(coefficients))
-            }
+            DistortionModel::PlumbBob => Self::plumb_bob(Vector5::from_column_slice(coefficients)),
             DistortionModel::RationalPolynomial => {
                 Self::rational_polynomial(SVector::from_column_slice(coefficients))
             }
@@ -871,7 +879,7 @@ impl<R: RealField> Distortion<R> {
     /// The plumb bob model with all coefficients zero, i.e. no distortion.
     #[inline]
     pub fn zero() -> Self {
-        Self::from_opencv_vec(Vector5::zeros())
+        Self::plumb_bob(Vector5::zeros())
     }
 
     /// The distortion model.

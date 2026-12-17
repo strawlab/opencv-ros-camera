@@ -227,7 +227,7 @@ impl<'de, R: RealField + Deserialize<'de>> Visitor<'de> for DistortionVisitor<R>
         if seq.next_element::<IgnoredAny>()?.is_some() {
             return Err(de::Error::invalid_length(6, &EXPECTED_LEGACY));
         }
-        Ok(Distortion::from_opencv_vec(v))
+        Ok(Distortion::plumb_bob(v))
     }
 }
 
