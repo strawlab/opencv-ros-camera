@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 /// Camera calibration info as saved by ROS.
 ///
 /// This is a low-level structure only intended for interoperation with ROS. To
-/// convert to a more Rust-friedly type, use
+/// convert to a more Rust-friendly type, use
 /// [`NamedIntrinsicParameters::try_from()`].
 /// To create an instance of this structure from a
 /// [`NamedIntrinsicParameters`] struct, use [`RosCameraInfo::from()`].
@@ -38,7 +38,7 @@ pub struct RosCameraInfo<R: RealField> {
     pub image_width: usize,
     /// The height of the image sensor (in pixels).
     pub image_height: usize,
-    /// The name of the camera
+    /// The name of the camera.
     pub camera_name: String,
     /// The camera matrix `k`.
     pub camera_matrix: RosMatrix<R>,
@@ -88,7 +88,7 @@ pub struct RosMatrix<R: RealField> {
     pub rows: usize,
     /// Number of columns in the matrix.
     pub cols: usize,
-    /// The data in the matrix stored as a column-major `Vec`.
+    /// The data in the matrix, in row-major order as ROS stores it.
     pub data: Vec<R>,
 }
 

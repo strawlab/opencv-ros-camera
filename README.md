@@ -4,7 +4,7 @@
 [![Documentation](https://docs.rs/opencv-ros-camera/badge.svg)](https://docs.rs/opencv-ros-camera/)
 [![Crate License](https://img.shields.io/crates/l/opencv-ros-camera.svg)](https://crates.io/crates/opencv-ros-camera)
 [![Dependency status](https://deps.rs/repo/github/strawlab/opencv-ros-camera/status.svg)](https://deps.rs/repo/github/strawlab/opencv-ros-camera)
-[![build](https://github.com/strawlab/opencv-ros-camera/workflows/build/badge.svg?branch=master)](https://github.com/strawlab/opencv-ros-camera/actions?query=branch%3Amaster)
+[![build](https://github.com/strawlab/opencv-ros-camera/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/strawlab/opencv-ros-camera/actions/workflows/build.yml?query=branch%3Amain)
 
 Geometric models of OpenCV/ROS cameras for photogrammetry
 
@@ -14,7 +14,7 @@ This crate provides a geometric model of a camera compatible with OpenCV as
 used by ROS (the Robot Operating System). The crate is in pure Rust, can be
 compiled in `no_std` mode, implements the
 [`IntrinsicParameters`](https://docs.rs/cam-geom/latest/cam_geom/trait.IntrinsicParameters.html)
-trait from the [`cam-geom`](https://crates.io/crates/cam-geom) and provides
+trait from the [`cam-geom`](https://crates.io/crates/cam-geom) crate, and provides
 support to read and write camera models in various formats.
 
 In greater detail:
@@ -25,9 +25,9 @@ In greater detail:
   [monocular](http://wiki.ros.org/camera_calibration/Tutorials/MonocularCalibration)
   and
   [stereo](http://wiki.ros.org/camera_calibration/Tutorials/StereoCalibration)
-  calibrations. Despite this compatibility, does not depend on ROS or
-  OpenCV. (Furthermore, there is also no dependency on the excellent
-  [rosrust](https://crates.io/crates/rosrust) crate).
+  calibrations. Despite this compatibility, it does not depend on ROS or
+  OpenCV. (Nor does it depend on the excellent
+  [rosrust](https://crates.io/crates/rosrust) crate.)
 - Can be compiled without the Rust standard library or allocator to support
   embedded applications.
 - The [`RosOpenCvIntrinsics`](struct.RosOpenCvIntrinsics.html) type
@@ -49,9 +49,9 @@ In greater detail:
   [postcard](https://crates.io/crates/postcard) on embedded devices. (The
   `serde-serialize` feature includes this.)
 
-## Example - read a ROS YAML file and create a `cam_geom::Camera` from it.
+## Example: read a ROS YAML file and create a `cam_geom::Camera` from it
 
-Let's say we have YAML file saved by the ROS
+Let's say we have a YAML file saved by the ROS
 `camera_calibration/cameracalibrator.py` node. How can we create a
 [`cam_geom::Camera`](https://docs.rs/cam-geom/latest/cam_geom/struct.Camera.html)
 from this?
@@ -84,7 +84,7 @@ projection_matrix:
   data: [444.369750976562, 0, 337.107817516087, 0, 0, 474.186859130859, 225.062742824321, 0, 0, 0, 1, 0]";
 
 // The ROS YAML file does not contain the pose (no extrinsic parameters). Here we
-// specify them directly. The camera is at (10,0,0), looing at (0,0,0), with up (0,0,1).
+// specify them directly. The camera is at (10,0,0), looking at (0,0,0), with up (0,0,1).
 let camcenter = Vector3::new(10.0, 0.0, 0.0);
 let lookat = Vector3::new(0.0, 0.0, 0.0);
 let up = Unit::new_normalize(Vector3::new(0.0, 0.0, 1.0));
@@ -95,12 +95,12 @@ let pose = cam_geom::ExtrinsicParameters::from_view(&camcenter, &lookat, &up);
 {
     let from_ros = opencv_ros_camera::from_ros_yaml(&yaml_buf[..]).unwrap();
 
-    // Finally, create camera from intrinsic and extrinsic parameters.
+    // Finally, create a camera from intrinsic and extrinsic parameters.
     let camera = cam_geom::Camera::new(from_ros.intrinsics, pose);
 }
 ```
 
-## testing
+## Testing
 
 Test `no_std` compilation with:
 

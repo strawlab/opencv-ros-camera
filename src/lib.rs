@@ -90,7 +90,7 @@ impl core::fmt::Display for YamlParseError {
     }
 }
 
-/// Result type
+/// Result type for this crate.
 pub type Result<T> = core::result::Result<T, Error>;
 
 /// A perspective camera model with distortion compatible with OpenCV and ROS.
@@ -113,7 +113,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// See the [module-level documentation for more information](crate).
 #[derive(Clone, PartialEq)]
 pub struct RosOpenCvIntrinsics<R: RealField> {
-    /// If these intrinsics have zero skew, they are "opencv compatible" and this is `true`.
+    /// If these intrinsics have zero skew, they are "OpenCV compatible" and this is `true`.
     pub is_opencv_compatible: bool,
     /// The intrinsic parameter matrix `P`.
     pub p: SMatrix<R, 3, 4>,
@@ -149,7 +149,7 @@ struct Cache<R: RealField> {
     rti: Matrix3<R>,
 }
 
-/// Undistorted 2D pixel locations
+/// Undistorted 2D pixel locations.
 ///
 /// See [the wikipedia page on
 /// distortion](https://en.wikipedia.org/wiki/Distortion_(optics)) for a
@@ -194,7 +194,7 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// Construct intrinsics from individual parameters with no distortion.
     ///
     /// `fx` and `fy` are the horizontal and vertical focal lengths. `skew` is
-    /// the pixel skew (typically near zero). `cx` and `cy` is the center of the
+    /// the pixel skew (typically near zero). `cx` and `cy` are the center of the
     /// optical axis in pixel coordinates.
     #[inline]
     pub fn from_params(fx: R, skew: R, fy: R, cx: R, cy: R) -> Self {
@@ -204,7 +204,7 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// Construct intrinsics from individual parameters.
     ///
     /// `fx` and `fy` are the horizontal and vertical focal lengths. `skew` is
-    /// the pixel skew (typically near zero). `cx` and `cy` is the center of the
+    /// the pixel skew (typically near zero). `cx` and `cy` are the center of the
     /// optical axis in pixel coordinates. `distortion` is a vector of the
     /// distortion terms.
     pub fn from_params_with_distortion(
@@ -240,7 +240,7 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
 
     /// Convert undistorted pixel coordinates to distorted pixel coordinates.
     ///
-    /// This will take coordinates from, e.g. a linear camera model, warp them
+    /// This takes coordinates from, e.g., a linear camera model and warps them
     /// into their distorted counterparts. This distortion thus models the
     /// action of a real lens.
     #[expect(
@@ -321,8 +321,8 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
 
     /// Convert distorted pixel coordinates to undistorted pixel coordinates.
     ///
-    /// This will take distorted coordinates from, e.g. detections from a real
-    /// camera image, and undo the effect of the distortion model. This
+    /// This takes distorted coordinates, e.g. detections in a real camera
+    /// image, and undoes the effect of the distortion model. This
     /// "undistortion" thus converts coordinates from a real lens into
     /// coordinates that can be used with a linear camera model.
     ///
@@ -342,8 +342,8 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
 
     /// Convert distorted pixel coordinates to undistorted pixel coordinates.
     ///
-    /// This will take distorted coordinates from, e.g. detections from a real
-    /// camera image, and undo the effect of the distortion model. This
+    /// This takes distorted coordinates, e.g. detections in a real camera
+    /// image, and undoes the effect of the distortion model. This
     /// "undistortion" thus converts coordinates from a real lens into
     /// coordinates that can be used with a linear camera model.
     ///
@@ -537,31 +537,31 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         result
     }
 
-    /// Return the horizontal focal length
+    /// Return the horizontal focal length.
     #[inline]
     pub fn fx(&self) -> R {
         self.p[(0, 0)].clone()
     }
 
-    /// Return the vertical focal length
+    /// Return the vertical focal length.
     #[inline]
     pub fn fy(&self) -> R {
         self.p[(1, 1)].clone()
     }
 
-    /// Return the skew
+    /// Return the skew.
     #[inline]
     pub fn skew(&self) -> R {
         self.p[(0, 1)].clone()
     }
 
-    /// Return the horizontal center
+    /// Return the horizontal center.
     #[inline]
     pub fn cx(&self) -> R {
         self.p[(0, 2)].clone()
     }
 
-    /// Return the vertical center
+    /// Return the vertical center.
     #[inline]
     pub fn cy(&self) -> R {
         self.p[(1, 2)].clone()
@@ -581,7 +581,7 @@ fn intrinsics_roundtrip() {
 pub struct Distortion<R: RealField>(Vector5<R>);
 
 impl<R: RealField> Distortion<R> {
-    /// build from vector ordered [radial1, radial2, tangential1, tangential2, radial3]
+    /// Build from a vector ordered `[radial1, radial2, tangential1, tangential2, radial3]`.
     #[inline]
     pub fn from_opencv_vec(v: Vector5<R>) -> Self {
         Distortion(v)
@@ -589,7 +589,7 @@ impl<R: RealField> Distortion<R> {
 
     /// OpenCV ordered vector of distortion terms.
     ///
-    /// The order is [radial1, radial2, tangential1, tangential2, radial3].
+    /// The order is `[radial1, radial2, tangential1, tangential2, radial3]`.
     #[inline]
     pub fn opencv_vec(&self) -> &Vector5<R> {
         &self.0
@@ -895,7 +895,7 @@ fn _test_intrinsics_is_deserialize() {
     implements::<RosOpenCvIntrinsics<f64>>();
 }
 
-/// The type defines termination criteria for iterative algorithms.
+/// Termination criteria for iterative algorithms.
 #[derive(Debug, Clone, Copy)]
 pub enum TermCriteria {
     /// The maximum number of iterations.
