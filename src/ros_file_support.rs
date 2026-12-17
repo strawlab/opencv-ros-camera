@@ -12,7 +12,7 @@ use na::{DefaultAllocator, DimName, RealField};
 use nalgebra as na;
 
 #[cfg(feature = "serde-serialize")]
-use crate::YamlParseError;
+use crate::YamlError;
 use crate::{Error, Result, RosOpenCvIntrinsics, UnknownDistortionModel};
 
 #[cfg(feature = "serde-serialize")]
@@ -42,7 +42,7 @@ use serde::{Deserialize, Serialize};
 /// without a breaking change.
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde-serialize", serde(deny_unknown_fields))]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RosCameraInfo<R: RealField> {
     /// The width of the image sensor (in pixels).
@@ -146,15 +146,29 @@ impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
 /// specifically as the type of fields within the
 /// [`RosCameraInfo`] struct.
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "serde-serialize", serde(deny_unknown_fields))]
-#[derive(Debug, Clone)]
+#[cfg_attr(
+    feature = "serde-serialize",
+    serde(deny_unknown_fields, bound(serialize = "R: Serialize"))
+)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RosMatrix<R: RealField> {
     /// Number of rows in the matrix.
     pub rows: usize,
     /// Number of columns in the matrix.
     pub cols: usize,
     /// The data in the matrix, in row-major order as ROS stores it.
+    ///
+    /// Written to YAML in flow style (`[a, b, c]`), as ROS writes it.
+    #[cfg_attr(feature = "serde-serialize", serde(serialize_with = "flow_seq"))]
     pub data: Vec<R>,
+}
+
+#[cfg(feature = "serde-serialize")]
+fn flow_seq<S: serde::Serializer, R: Serialize>(
+    data: &[R],
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serde_saphyr::FlowSeq(data).serialize(serializer)
 }
 
 fn to_ros<R: RealField, SS: DimName, OS>(arr: na::OMatrix<R, SS, OS>) -> RosMatrix<R>
@@ -243,7 +257,7 @@ where
 /// breaking change.
 ///
 /// See the [module-level documentation for more information](crate).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct NamedIntrinsicParameters<R: RealField> {
     /// Name of the camera, if known.
@@ -326,11 +340,27 @@ where
     Rd: Read,
 {
     let ros_camera: RosCameraInfo<R> = serde_saphyr::from_reader(reader).map_err(|e| {
-        Error::YamlParseError(YamlParseError::new(e.render_with_options(
+        Error::YamlParseError(YamlError::new(e.render_with_options(
             serde_saphyr::render_options! {
                 snippets: serde_saphyr::SnippetMode::Off,
             },
         )))
     })?;
     ros_camera.try_into()
+}
+
+#[cfg(feature = "serde-serialize")]
+/// Write NamedIntrinsicParameters as ROS format YAML.
+///
+/// This converts to a [`RosCameraInfo`] and writes it in the layout ROS uses,
+/// which [`from_ros_yaml`] and ROS itself can read. Optional fields that are
+/// `None` are left out.
+pub fn to_ros_yaml<R, W>(mut writer: W, named: &NamedIntrinsicParameters<R>) -> Result<()>
+where
+    R: RealField + Serialize,
+    W: std::io::Write,
+{
+    let ros_camera = RosCameraInfo::from(named.clone());
+    serde_saphyr::to_io_writer(&mut writer, &ros_camera)
+        .map_err(|e| Error::YamlWriteError(YamlError::new(e.to_string())))
 }

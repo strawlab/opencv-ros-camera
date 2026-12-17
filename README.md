@@ -40,9 +40,10 @@ In greater detail:
   `cam-geom`](https://docs.rs/cam-geom/latest/cam_geom/struct.ExtrinsicParameters.html).
   (See the example below.)
 - When compiled with the `serde-serialize` feature, read camera calibrations
-  saved by the ROS `camera_calibration/cameracalibrator.py` node in
-  `~/.ros/camera_info/camera_name.yaml` with
-  [`from_ros_yaml`](fn.from_ros_yaml.html).
+  saved by ROS 1 or ROS 2, e.g. by the `camera_calibration` calibrator or in
+  `~/.ros/camera_info/camera_name.yaml`, with
+  [`from_ros_yaml`](fn.from_ros_yaml.html), and write them in the same format
+  with [`to_ros_yaml`](fn.to_ros_yaml.html).
 - When compiled with the `serde` feature, read and write the
   [`RosOpenCvIntrinsics`](struct.RosOpenCvIntrinsics.html) struct using
   serde. This works without the standard library or an allocator, e.g. with

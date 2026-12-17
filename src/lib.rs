@@ -26,7 +26,7 @@ pub use ros_file_support::{
 };
 
 #[cfg(feature = "serde-serialize")]
-pub use ros_file_support::from_ros_yaml;
+pub use ros_file_support::{from_ros_yaml, to_ros_yaml};
 
 /// Possible errors.
 #[derive(Debug, thiserror::Error)]
@@ -38,8 +38,13 @@ pub enum Error {
     #[error("error parsing YAML: {0}")]
     /// error parsing YAML
     ///
-    /// See [`YamlParseError`] for details of what went wrong.
-    YamlParseError(YamlParseError),
+    /// See [`YamlError`] for details of what went wrong.
+    YamlParseError(YamlError),
+    #[error("error writing YAML: {0}")]
+    /// error writing YAML
+    ///
+    /// See [`YamlError`] for details of what went wrong.
+    YamlWriteError(YamlError),
     #[error("unknown distortion model {0}")]
     /// unknown distortion model
     ///
@@ -50,20 +55,21 @@ pub enum Error {
     BadMatrixSize,
 }
 
-/// Details of a YAML parse failure, carried by [`Error::YamlParseError`].
+/// Details of a YAML failure, carried by [`Error::YamlParseError`] and
+/// [`Error::YamlWriteError`].
 ///
 /// This type does not expose the YAML library used internally, so that the
 /// library can be changed without breaking the public API. It is only
-/// constructed by `from_ros_yaml()`, which requires the `serde-serialize`
-/// feature.
+/// constructed by `from_ros_yaml()` and `to_ros_yaml()`, which require the
+/// `serde-serialize` feature.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct YamlParseError {
+pub struct YamlError {
     #[cfg(feature = "serde-serialize")]
     msg: String,
 }
 
-impl YamlParseError {
+impl YamlError {
     #[cfg(feature = "serde-serialize")]
     pub(crate) fn new(msg: String) -> Self {
         Self { msg }
@@ -79,7 +85,7 @@ impl YamlParseError {
     }
 }
 
-impl core::fmt::Display for YamlParseError {
+impl core::fmt::Display for YamlError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         #[cfg(feature = "serde-serialize")]
         {

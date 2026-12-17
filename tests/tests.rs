@@ -317,4 +317,94 @@ mod ros_format_tests {
         );
         assert_eq!(fresh.intrinsics, named.intrinsics);
     }
+
+    /// Read a file, write it with `to_ros_yaml`, read that back.
+    fn roundtrip<R>(
+        fname: &str,
+    ) -> (
+        NamedIntrinsicParameters<R>,
+        String,
+        NamedIntrinsicParameters<R>,
+    )
+    where
+        R: nalgebra::RealField + serde::de::DeserializeOwned + serde::Serialize,
+    {
+        let path = format!("{}/tests/ros/{fname}", env!("CARGO_MANIFEST_DIR"));
+        let read = from_ros_yaml(std::fs::File::open(path).unwrap()).unwrap();
+        let mut written = Vec::new();
+        to_ros_yaml(&mut written, &read).unwrap();
+        let written = String::from_utf8(written).unwrap();
+        let reread = from_ros_yaml(written.as_bytes()).unwrap();
+        (read, written, reread)
+    }
+
+    #[test]
+    fn yaml_roundtrip_is_exact() {
+        for fname in [
+            "camera.yaml",
+            "ros2-camera-info-manager.yaml",
+            "ros2-binning-roi.yaml",
+        ] {
+            let (read, _, reread) = roundtrip::<f64>(fname);
+            assert_eq!(read, reread, "{fname}");
+            let (read, _, reread) = roundtrip::<f32>(fname);
+            assert_eq!(read, reread, "{fname} (f32)");
+        }
+    }
+
+    /// The written layout matches what ROS writes: same keys in the same
+    /// order, matrix data in flow style. (ROS writes `1` where we write
+    /// `1.0`; both are YAML floats.)
+    #[test]
+    fn yaml_is_written_in_ros_layout() {
+        let (_, written, _) = roundtrip::<f64>("ros2-binning-roi.yaml");
+        assert_eq!(
+            written,
+            "\
+image_width: 640
+image_height: 480
+camera_name: mono_left
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [1.0, 2.0, 3.0, 4.0, 5.0]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]
+binning_x: 1
+binning_y: 2
+roi:
+  x_offset: 20
+  y_offset: 180
+  height: 300
+  width: 600
+  do_rectify: true
+"
+        );
+    }
+
+    /// Optional fields that are `None` are left out, and read back as `None`.
+    #[test]
+    fn none_fields_are_not_written() {
+        let (read, _, _) = roundtrip::<f64>("camera.yaml");
+        let bare = NamedIntrinsicParameters::new(read.width, read.height, read.intrinsics);
+        let mut written = Vec::new();
+        to_ros_yaml(&mut written, &bare).unwrap();
+        let written = String::from_utf8(written).unwrap();
+        for key in ["camera_name", "binning_x", "binning_y", "roi"] {
+            assert!(!written.contains(key), "{key} in:\n{written}");
+        }
+        let reread: NamedIntrinsicParameters<f64> = from_ros_yaml(written.as_bytes()).unwrap();
+        assert_eq!(reread, bare);
+    }
 }
