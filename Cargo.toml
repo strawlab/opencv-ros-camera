@@ -37,18 +37,19 @@ std = ["nalgebra/std", "cam-geom/std", "thiserror/std"]
 
 # serde support for the camera model types. Works without std or an
 # allocator, e.g. to send calibrations to embedded devices with postcard.
-serde = ["dep:serde", "nalgebra/serde-serialize-no-std"]
+serde = ["dep:serde"]
 
 # Everything in `serde`, plus reading ROS camera_info YAML files. Needs std.
 serde-serialize = [
     "std",
     "serde",
     "dep:serde-saphyr",
-    "nalgebra/serde-serialize",
 ]
 
 [dev-dependencies]
 postcard = { version = "1.2.0", default-features = false }
+serde_json = "1.0.157"
+serde_test = "1.0.177"
 
 [lints.rust]
 missing_docs = "deny"

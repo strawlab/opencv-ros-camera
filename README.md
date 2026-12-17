@@ -48,7 +48,8 @@ In greater detail:
   [`RosOpenCvIntrinsics`](struct.RosOpenCvIntrinsics.html) struct using
   serde. This works without the standard library or an allocator, e.g. with
   [postcard](https://crates.io/crates/postcard) on embedded devices. (The
-  `serde-serialize` feature includes this.)
+  `serde-serialize` feature includes this.) The serialized form is
+  documented and only changes in breaking releases.
 
 ## Example: read a ROS YAML file and create a `cam_geom::Camera` from it
 

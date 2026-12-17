@@ -2,9 +2,6 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(not(feature = "std"), no_std)]
 
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
-
 use nalgebra::{
     DefaultAllocator, Dim, Matrix3, OMatrix, RealField, SMatrix, SVector, U1, U2, U3, Vector2,
     Vector3, Vector5,
@@ -17,6 +14,9 @@ use cam_geom::{
     Bundle, IntrinsicParameters, Pixels, Points, RayBundle, coordinate_system::CameraFrame,
     ray_bundle_types::SharedOriginRayBundle,
 };
+
+#[cfg(feature = "serde")]
+mod serde_format;
 
 #[cfg(feature = "std")]
 mod ros_file_support;
@@ -164,6 +164,30 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// field.
 ///
 /// See the [module-level documentation for more information](crate).
+///
+/// # Serde representation
+///
+/// With the `serde` feature, the intrinsics serialize as a struct
+/// `RosOpenCvIntrinsics` with four fields, in this order:
+///
+/// - `p`: a tuple of the 12 elements of `P`, in column-major order;
+/// - `k`: a tuple of the 9 elements of `K`, in column-major order;
+/// - `distortion`: an enum `Distortion` whose variant is the
+///   [`DistortionModel`], named by its ROS name (`plumb_bob` = 0,
+///   `rational_polynomial` = 1), holding a tuple of the model's coefficients
+///   in OpenCV order;
+/// - `rect`: a tuple of the 9 elements of the rectification matrix, in
+///   column-major order.
+///
+/// In JSON this looks like `{"p": [...], "k": [...], "distortion":
+/// {"plumb_bob": [k1, k2, p1, p2, k3]}, "rect": [...]}`. Elements are of
+/// type `R`, so data written with `f64` must be read with `f64`.
+///
+/// This representation is part of the crate's API: it only changes in
+/// breaking releases, and tests pin it. Version 0.17 wrote `distortion` as
+/// a bare tuple of the five plumb bob coefficients. Human-readable formats
+/// (e.g. JSON, YAML) still accept that; compact formats (e.g. postcard)
+/// cannot read data written by 0.17.
 #[derive(Clone, PartialEq)]
 pub struct RosOpenCvIntrinsics<R: RealField> {
     /// If these intrinsics have zero skew, they are "OpenCV compatible" and this is `true`.
@@ -643,6 +667,11 @@ fn intrinsics_roundtrip() {
 ///
 /// The names are those ROS uses in `sensor_msgs/CameraInfo`. More models may
 /// be added in future releases.
+///
+/// The variants are append-only: new models are only ever added at the end,
+/// and existing ones are never reordered or removed. Compact serde formats
+/// such as postcard identify a model by its position, so this keeps data
+/// written by older releases readable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DistortionModel {
@@ -691,17 +720,12 @@ impl DistortionModel {
 /// [`tangential2`](Self::tangential2) accessors work for all of them.
 ///
 /// With serde, the model is part of the serialized form, e.g.
-/// `{"plumb_bob": [k1, k2, p1, p2, k3]}` in JSON.
+/// `{"plumb_bob": [k1, k2, p1, p2, k3]}` in JSON. See
+/// [`RosOpenCvIntrinsics`] for the full serde representation.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
 pub struct Distortion<R: RealField>(Coefficients<R>);
 
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    feature = "serde",
-    derive(Serialize, Deserialize),
-    serde(rename_all = "snake_case")
-)]
 enum Coefficients<R: RealField> {
     PlumbBob(Vector5<R>),
     RationalPolynomial(SVector<R, 8>),
@@ -909,169 +933,6 @@ impl<R: RealField> CameraExt<R> for cam_geom::Camera<R, RosOpenCvIntrinsics<R>> 
         let camera_frame = self.extrinsics().world_to_camera(world);
         self.intrinsics().camera_to_undistorted_pixel(&camera_frame)
     }
-}
-
-#[cfg(feature = "serde")]
-impl<R: RealField + serde::Serialize> serde::Serialize for RosOpenCvIntrinsics<R> {
-    fn serialize<S>(&self, serializer: S) -> core::result::Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        use serde::ser::SerializeStruct;
-
-        // 4 is the number of fields we serialize from the struct.
-        let mut state = serializer.serialize_struct("RosOpenCvIntrinsics", 4)?;
-        state.serialize_field("p", &self.p)?;
-        state.serialize_field("k", &self.k)?;
-        state.serialize_field("distortion", &self.distortion)?;
-        state.serialize_field("rect", &self.rect)?;
-        state.end()
-    }
-}
-
-#[cfg(feature = "serde")]
-impl<'de, R: RealField + serde::Deserialize<'de>> serde::Deserialize<'de>
-    for RosOpenCvIntrinsics<R>
-{
-    fn deserialize<D>(deserializer: D) -> core::result::Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        use core::fmt;
-        use serde::de;
-
-        #[derive(Deserialize)]
-        #[serde(field_identifier, rename_all = "lowercase")]
-        enum Field {
-            P,
-            K,
-            Distortion,
-            Rect,
-        }
-
-        struct IntrinsicParametersVisitor<'de, R2: RealField + serde::Deserialize<'de>>(
-            core::marker::PhantomData<&'de R2>,
-        );
-
-        /// What a sequence of the wrong length is reported against.
-        const EXPECTED_SEQ: &str = "struct RosOpenCvIntrinsics with 4 elements";
-
-        /// Build the intrinsics, reporting a non-invertible `rect`, the only
-        /// way `from_components` can fail, as an invalid value.
-        fn build<R2: RealField, E: de::Error>(
-            p: SMatrix<R2, 3, 4>,
-            k: SMatrix<R2, 3, 3>,
-            distortion: Distortion<R2>,
-            rect: SMatrix<R2, 3, 3>,
-        ) -> core::result::Result<RosOpenCvIntrinsics<R2>, E> {
-            RosOpenCvIntrinsics::from_components(p, k, distortion, rect).map_err(|_| {
-                E::invalid_value(
-                    de::Unexpected::Other("non-invertible matrix"),
-                    &"an invertible `rect` matrix",
-                )
-            })
-        }
-
-        impl<'de, R2: RealField + serde::Deserialize<'de>> serde::de::Visitor<'de>
-            for IntrinsicParametersVisitor<'de, R2>
-        {
-            type Value = RosOpenCvIntrinsics<R2>;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("struct RosOpenCvIntrinsics")
-            }
-
-            fn visit_seq<V>(
-                self,
-                mut seq: V,
-            ) -> core::result::Result<RosOpenCvIntrinsics<R2>, V::Error>
-            where
-                V: serde::de::SeqAccess<'de>,
-            {
-                let p = seq
-                    .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(0, &EXPECTED_SEQ))?;
-                let k = seq
-                    .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(1, &EXPECTED_SEQ))?;
-                let distortion = seq
-                    .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(2, &EXPECTED_SEQ))?;
-                let rect = seq
-                    .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(3, &EXPECTED_SEQ))?;
-                build(p, k, distortion, rect)
-            }
-
-            fn visit_map<V>(
-                self,
-                mut map: V,
-            ) -> core::result::Result<RosOpenCvIntrinsics<R2>, V::Error>
-            where
-                V: serde::de::MapAccess<'de>,
-            {
-                let mut p = None;
-                let mut k = None;
-                let mut distortion = None;
-                let mut rect = None;
-                while let Some(key) = map.next_key()? {
-                    match key {
-                        Field::P => {
-                            if p.is_some() {
-                                return Err(de::Error::duplicate_field("p"));
-                            }
-                            p = Some(map.next_value()?);
-                        }
-                        Field::K => {
-                            if k.is_some() {
-                                return Err(de::Error::duplicate_field("k"));
-                            }
-                            k = Some(map.next_value()?);
-                        }
-                        Field::Distortion => {
-                            if distortion.is_some() {
-                                return Err(de::Error::duplicate_field("distortion"));
-                            }
-                            distortion = Some(map.next_value()?);
-                        }
-                        Field::Rect => {
-                            if rect.is_some() {
-                                return Err(de::Error::duplicate_field("rect"));
-                            }
-                            rect = Some(map.next_value()?);
-                        }
-                    }
-                }
-                let p = p.ok_or_else(|| de::Error::missing_field("p"))?;
-                let k = k.ok_or_else(|| de::Error::missing_field("k"))?;
-                let distortion =
-                    distortion.ok_or_else(|| de::Error::missing_field("distortion"))?;
-                let rect = rect.ok_or_else(|| de::Error::missing_field("rect"))?;
-                build(p, k, distortion, rect)
-            }
-        }
-
-        const FIELDS: &[&str] = &["p", "k", "distortion", "rect"];
-        deserializer.deserialize_struct(
-            "RosOpenCvIntrinsics",
-            FIELDS,
-            IntrinsicParametersVisitor(core::marker::PhantomData),
-        )
-    }
-}
-
-#[cfg(feature = "serde")]
-fn _test_intrinsics_is_serialize() {
-    // Compile-time test to ensure RosOpenCvIntrinsics implements Serialize trait.
-    fn implements<T: serde::Serialize>() {}
-    implements::<RosOpenCvIntrinsics<f64>>();
-}
-
-#[cfg(feature = "serde")]
-fn _test_intrinsics_is_deserialize() {
-    // Compile-time test to ensure RosOpenCvIntrinsics implements Deserialize trait.
-    fn implements<'de, T: serde::Deserialize<'de>>() {}
-    implements::<RosOpenCvIntrinsics<f64>>();
 }
 
 /// Termination criteria for iterative algorithms.

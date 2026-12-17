@@ -606,3 +606,232 @@ mod distortion_api_tests {
         assert_eq!(back, d);
     }
 }
+
+/// The serde representation is part of the crate's API (see the docs of
+/// `RosOpenCvIntrinsics`). These tests pin it, independent of any format
+/// with `serde_test`, and in JSON, YAML and postcard. A failure here means
+/// the representation changed, which needs a breaking release.
+#[cfg(feature = "serde")]
+mod serde_format_tests {
+    use nalgebra::{SVector, Vector5};
+    use opencv_ros_camera::*;
+    use serde_test::{Configure, Token, assert_de_tokens, assert_de_tokens_error, assert_tokens};
+
+    fn plumb_bob() -> RosOpenCvIntrinsics<f64> {
+        let d = Distortion::from_opencv_vec(Vector5::new(0.1, 0.2, 0.3, 0.4, 0.5));
+        RosOpenCvIntrinsics::from_params_with_distortion(100.0, 0.0, 110.0, 320.0, 240.0, d)
+    }
+
+    fn rational() -> RosOpenCvIntrinsics<f32> {
+        let d = Distortion::rational_polynomial(SVector::from([
+            0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8,
+        ]));
+        RosOpenCvIntrinsics::from_params_with_distortion(100.0, 0.0, 110.0, 320.0, 240.0, d)
+    }
+
+    fn tuple<T: Copy>(values: &[T], token: fn(T) -> Token) -> Vec<Token> {
+        let mut tokens = vec![Token::Tuple { len: values.len() }];
+        tokens.extend(values.iter().map(|v| token(*v)));
+        tokens.push(Token::TupleEnd);
+        tokens
+    }
+
+    /// The tokens of `plumb_bob()`, with the given tokens for `distortion`.
+    fn plumb_bob_tokens(distortion: Vec<Token>) -> Vec<Token> {
+        let mut t = vec![
+            Token::Struct {
+                name: "RosOpenCvIntrinsics",
+                len: 4,
+            },
+            Token::Str("p"),
+        ];
+        // Column-major.
+        let p = [
+            100.0, 0.0, 0.0, 0.0, 110.0, 0.0, 320.0, 240.0, 1.0, 0.0, 0.0, 0.0,
+        ];
+        t.extend(tuple(&p, Token::F64));
+        t.push(Token::Str("k"));
+        t.extend(tuple(&p[..9], Token::F64));
+        t.push(Token::Str("distortion"));
+        t.extend(distortion);
+        t.push(Token::Str("rect"));
+        t.extend(tuple(
+            &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            Token::F64,
+        ));
+        t.push(Token::StructEnd);
+        t
+    }
+
+    fn plumb_bob_distortion_tokens() -> Vec<Token> {
+        let mut t = vec![Token::NewtypeVariant {
+            name: "Distortion",
+            variant: "plumb_bob",
+        }];
+        t.extend(tuple(&[0.1, 0.2, 0.3, 0.4, 0.5], Token::F64));
+        t
+    }
+
+    #[test]
+    fn plumb_bob_tokens_are_pinned() {
+        let tokens = plumb_bob_tokens(plumb_bob_distortion_tokens());
+        assert_tokens(&plumb_bob().readable(), &tokens);
+        assert_tokens(&plumb_bob().compact(), &tokens);
+    }
+
+    #[test]
+    fn rational_polynomial_tokens_are_pinned() {
+        let mut t = vec![Token::NewtypeVariant {
+            name: "Distortion",
+            variant: "rational_polynomial",
+        }];
+        t.extend(tuple(
+            &[0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+            Token::F32,
+        ));
+        let d = rational().distortion;
+        assert_tokens(&d.clone().readable(), &t);
+        assert_tokens(&d.compact(), &t);
+    }
+
+    #[test]
+    fn distortion_variant_index_is_pinned() {
+        // Compact formats name the model by its index, so pin that too.
+        let mut t = vec![Token::Enum { name: "Distortion" }, Token::U32(1)];
+        t.extend(tuple(
+            &[0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+            Token::F32,
+        ));
+        assert_de_tokens(&rational().distortion.compact(), &t);
+    }
+
+    /// Version 0.17 wrote `distortion` as a bare tuple. (Compact formats
+    /// cannot read that; see the postcard test.)
+    #[test]
+    fn version_0_17_distortion_is_read() {
+        let legacy = tuple(&[0.1, 0.2, 0.3, 0.4, 0.5], Token::F64);
+        assert_de_tokens(&plumb_bob().readable(), &plumb_bob_tokens(legacy));
+    }
+
+    #[test]
+    fn unknown_model_is_named() {
+        let t = [Token::NewtypeVariant {
+            name: "Distortion",
+            variant: "equidistant",
+        }];
+        assert_de_tokens_error::<serde_test::Readable<Distortion<f64>>>(
+            &t,
+            "unknown variant `equidistant`, expected `plumb_bob` or `rational_polynomial`",
+        );
+    }
+
+    /// Written by version 0.17.0 with serde_json.
+    const JSON_0_17: &str = r#"{"p":[100.0,0.0,0.0,0.0,110.0,0.0,320.0,240.0,1.0,0.0,0.0,0.0],"k":[100.0,0.0,0.0,0.0,110.0,0.0,320.0,240.0,1.0],"distortion":[0.1,0.2,0.3,0.4,0.5],"rect":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0]}"#;
+
+    const JSON: &str = r#"{"p":[100.0,0.0,0.0,0.0,110.0,0.0,320.0,240.0,1.0,0.0,0.0,0.0],"k":[100.0,0.0,0.0,0.0,110.0,0.0,320.0,240.0,1.0],"distortion":{"plumb_bob":[0.1,0.2,0.3,0.4,0.5]},"rect":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0]}"#;
+
+    #[test]
+    fn json_is_pinned() {
+        assert_eq!(serde_json::to_string(&plumb_bob()).unwrap(), JSON);
+        let read: RosOpenCvIntrinsics<f64> = serde_json::from_str(JSON).unwrap();
+        assert_eq!(read, plumb_bob());
+    }
+
+    #[test]
+    fn json_from_version_0_17_is_read() {
+        let read: RosOpenCvIntrinsics<f64> = serde_json::from_str(JSON_0_17).unwrap();
+        assert_eq!(read, plumb_bob());
+    }
+
+    #[cfg(feature = "serde-serialize")]
+    const YAML: &str = concat!(
+        "p:\n",
+        "- 100.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 110.0\n",
+        "- 0.0\n",
+        "- 320.0\n",
+        "- 240.0\n",
+        "- 1.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "k:\n",
+        "- 100.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 110.0\n",
+        "- 0.0\n",
+        "- 320.0\n",
+        "- 240.0\n",
+        "- 1.0\n",
+        "distortion:\n",
+        "  plumb_bob:\n",
+        "  - 0.1\n",
+        "  - 0.2\n",
+        "  - 0.3\n",
+        "  - 0.4\n",
+        "  - 0.5\n",
+        "rect:\n",
+        "- 1.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 1.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 0.0\n",
+        "- 1.0\n",
+    );
+
+    #[cfg(feature = "serde-serialize")]
+    #[test]
+    fn yaml_is_pinned() {
+        let yaml = serde_saphyr::to_string(&plumb_bob()).unwrap();
+        assert_eq!(yaml, YAML);
+        let read: RosOpenCvIntrinsics<f64> = serde_saphyr::from_str(&yaml).unwrap();
+        assert_eq!(read, plumb_bob());
+        // YAML is a superset of JSON.
+        let read: RosOpenCvIntrinsics<f64> = serde_saphyr::from_str(JSON_0_17).unwrap();
+        assert_eq!(read, plumb_bob());
+    }
+
+    /// Written by version 0.17.0 with postcard 1.
+    const POSTCARD_0_17: &str = concat!(
+        "0000000000005940000000000000000000000000000000000000000000000000",
+        "0000000000805b40000000000000000000000000000074400000000000006e40",
+        "000000000000f03f000000000000000000000000000000000000000000000000",
+        "0000000000005940000000000000000000000000000000000000000000000000",
+        "0000000000805b40000000000000000000000000000074400000000000006e40",
+        "000000000000f03f9a9999999999b93f9a9999999999c93f333333333333d33f",
+        "9a9999999999d93f000000000000e03f000000000000f03f0000000000000000",
+        "00000000000000000000000000000000000000000000f03f0000000000000000",
+        "00000000000000000000000000000000000000000000f03f",
+    );
+
+    fn from_hex(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn postcard_differs_from_version_0_17_only_by_the_model() {
+        let old = from_hex(POSTCARD_0_17);
+        // `p` and `k` are 21 f64s; then comes the model, plumb bob = 0.
+        let mut expected = old.clone();
+        expected.insert(21 * 8, 0);
+        let mut buf = [0u8; 512];
+        let written = postcard::to_slice(&plumb_bob(), &mut buf).unwrap();
+        assert_eq!(written, expected.as_slice());
+        assert_eq!(
+            postcard::from_bytes::<RosOpenCvIntrinsics<f64>>(&expected).unwrap(),
+            plumb_bob()
+        );
+        assert!(postcard::from_bytes::<RosOpenCvIntrinsics<f64>>(&old).is_err());
+    }
+}
