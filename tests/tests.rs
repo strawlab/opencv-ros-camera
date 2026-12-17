@@ -206,6 +206,24 @@ mod ros_format_tests {
     }
 
     #[test]
+    fn unknown_keys_are_rejected() {
+        let base = include_str!("ros/camera.yaml");
+        // A stray top-level key, a key inside a matrix, and a key inside roi.
+        let cases = [
+            format!("{base}\nbinning_z: 2\n"),
+            base.replacen("  rows: 3\n", "  rows: 3\n  dt: d\n", 1),
+            format!(
+                "{base}\nroi:\n  x_offset: 0\n  y_offset: 0\n  height: 0\n  width: 0\n  do_rectify: false\n  angle: 0\n"
+            ),
+        ];
+        for (yaml, key) in cases.iter().zip(["binning_z", "dt", "angle"]) {
+            let err = from_ros_yaml::<f64, _>(yaml.as_bytes()).unwrap_err();
+            let msg = err.to_string();
+            assert!(msg.contains(&format!("unknown field `{key}`")), "{msg}");
+        }
+    }
+
+    #[test]
     fn file_without_binning_or_roi() {
         let named = read("ros2-camera-info-manager.yaml").unwrap();
         assert_eq!(named.name.as_deref(), Some("08144361026320a0"));

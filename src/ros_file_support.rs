@@ -35,9 +35,13 @@ use serde::{Deserialize, Serialize};
 /// written when `None`. The fields mirror the ROS message
 /// [`sensor_msgs/CameraInfo`](https://docs.ros.org/en/rolling/p/sensor_msgs/msg/CameraInfo.html).
 ///
-/// This struct is `#[non_exhaustive]` so that keys ROS adds in future can be
-/// supported without a breaking change.
+/// Unknown keys are an error when deserializing, here and in the nested
+/// [`RosMatrix`] and [`RosRegionOfInterest`], so that a file written in a
+/// newer format is rejected rather than silently misread. This struct is
+/// `#[non_exhaustive]` so that keys ROS adds in future can be supported
+/// without a breaking change.
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde-serialize", serde(deny_unknown_fields))]
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct RosCameraInfo<R: RealField> {
@@ -93,6 +97,7 @@ pub struct RosCameraInfo<R: RealField> {
 /// In ROS, a region of interest with all fields zero means the full
 /// resolution.
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde-serialize", serde(deny_unknown_fields))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RosRegionOfInterest {
     /// Leftmost pixel of the region of interest.
@@ -141,6 +146,7 @@ impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
 /// specifically as the type of fields within the
 /// [`RosCameraInfo`] struct.
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde-serialize", serde(deny_unknown_fields))]
 #[derive(Debug, Clone)]
 pub struct RosMatrix<R: RealField> {
     /// Number of rows in the matrix.
