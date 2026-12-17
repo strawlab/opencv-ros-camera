@@ -32,9 +32,9 @@ pub use ros_file_support::{from_ros_yaml, to_ros_yaml};
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    #[error("invalid input")]
-    /// invalid input
-    InvalidInput,
+    #[error("the rectification matrix is not invertible")]
+    /// The rectification matrix is not invertible.
+    NonInvertibleRect,
     #[error("error parsing YAML: {0}")]
     /// error parsing YAML
     ///
@@ -277,7 +277,7 @@ pub struct UndistortedPixels<R: RealField, NPTS: Dim, STORAGE> {
 impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// Construct intrinsics from raw components.
     ///
-    /// Returns `Err(Error::InvalidInput)` if `rect` cannot be inverted.
+    /// Returns [`Error::NonInvertibleRect`] if `rect` cannot be inverted.
     pub fn from_components(
         p: SMatrix<R, 3, 4>,
         k: SMatrix<R, 3, 3>,
@@ -288,7 +288,7 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         let rect_t = rect.transpose();
         let mut rti = Matrix3::<R>::identity();
         if !nalgebra::linalg::try_invert_to(rect_t.clone(), &mut rti) {
-            return Err(Error::InvalidInput);
+            return Err(Error::NonInvertibleRect);
         }
 
         let cache = Cache { pnorm, rect_t, rti };
@@ -746,6 +746,14 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     pub fn cy(&self) -> R {
         self.p[(1, 2)].clone()
     }
+}
+
+#[test]
+fn non_invertible_rect_is_an_error() {
+    let i = RosOpenCvIntrinsics::<f64>::from_params(1.0, 0.0, 1.0, 0.0, 0.0);
+    let (p, k, distortion, _) = i.into_components();
+    let err = RosOpenCvIntrinsics::from_components(p, k, distortion, Matrix3::zeros());
+    assert!(matches!(err, Err(Error::NonInvertibleRect)));
 }
 
 #[test]
