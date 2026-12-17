@@ -115,7 +115,7 @@ mod postcard_tests {
             assert_eq!(msg.camera_id, 3);
             assert_eq!((msg.width, msg.height), (659, 494));
             assert_eq!(msg.intrinsics, sent.intrinsics);
-            assert_eq!(msg.intrinsics.k[(0, 2)], 339.16708); // cx, from the YAML file
+            assert_eq!(msg.intrinsics.k()[(0, 2)], 339.16708); // cx, from the YAML file
         }
     }
 }
@@ -274,7 +274,7 @@ mod ros_format_tests {
     #[test]
     fn rational_polynomial_is_read() {
         let named = read("ros2-rational-polynomial.yaml").unwrap();
-        let d = &named.intrinsics.distortion;
+        let d = named.intrinsics.distortion();
         assert_eq!(d.model(), DistortionModel::RationalPolynomial);
         assert_eq!(d.coefficients(), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
         let info = RosCameraInfo::from(named);
@@ -689,7 +689,7 @@ mod serde_format_tests {
             &[0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
             Token::F32,
         ));
-        let d = rational().distortion;
+        let d = rational().distortion().clone();
         assert_tokens(&d.clone().readable(), &t);
         assert_tokens(&d.compact(), &t);
     }
@@ -702,7 +702,7 @@ mod serde_format_tests {
             &[0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
             Token::F32,
         ));
-        assert_de_tokens(&rational().distortion.compact(), &t);
+        assert_de_tokens(&rational().distortion().clone().compact(), &t);
     }
 
     /// Version 0.17 wrote `distortion` as a bare tuple. (Compact formats

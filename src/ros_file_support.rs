@@ -117,17 +117,17 @@ pub struct RosRegionOfInterest {
 
 impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
     fn from(orig: NamedIntrinsicParameters<R>) -> Self {
-        let d = &orig.intrinsics.distortion;
+        let d = &orig.intrinsics.distortion();
         let coefficients = d.coefficients();
         Self {
             image_width: orig.width,
             image_height: orig.height,
             camera_name: orig.name,
-            camera_matrix: to_ros(orig.intrinsics.k),
+            camera_matrix: to_ros(orig.intrinsics.k().clone()),
             distortion_model: Some(d.model().ros_name().to_string()),
             distortion_coefficients: to_ros_matrix(1, coefficients.len(), coefficients),
-            rectification_matrix: to_ros(orig.intrinsics.rect),
-            projection_matrix: to_ros(orig.intrinsics.p),
+            rectification_matrix: to_ros(orig.intrinsics.rect().clone()),
+            projection_matrix: to_ros(orig.intrinsics.p().clone()),
             binning_x: orig.binning_x,
             binning_y: orig.binning_y,
             roi: orig.roi,

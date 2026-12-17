@@ -221,18 +221,20 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// a bare tuple of the five plumb bob coefficients. Human-readable formats
 /// (e.g. JSON, YAML) still accept that; compact formats (e.g. postcard)
 /// cannot read data written by 0.17.
+///
+/// # Changing the parameters
+///
+/// `P`, `K` and the rectification matrix can only be read, with
+/// [`p`](Self::p), [`k`](Self::k) and [`rect`](Self::rect), because values
+/// computed from them are cached. To change them, build new intrinsics with
+/// [`from_components`](Self::from_components). The distortion can be changed
+/// in place with [`distortion_mut`](Self::distortion_mut).
 #[derive(Clone, PartialEq)]
 pub struct RosOpenCvIntrinsics<R: RealField> {
-    /// If these intrinsics have zero skew, they are "OpenCV compatible" and this is `true`.
-    pub is_opencv_compatible: bool,
-    /// The intrinsic parameter matrix `P`.
-    pub p: SMatrix<R, 3, 4>,
-    /// The intrinsic parameter matrix `K`. Scaled from `P`.
-    pub k: SMatrix<R, 3, 3>,
-    /// The non-linear distortion parameters `D` specifying image warping.
-    pub distortion: Distortion<R>,
-    /// The stereo rectification matrix.
-    pub rect: SMatrix<R, 3, 3>,
+    p: SMatrix<R, 3, 4>,
+    k: SMatrix<R, 3, 3>,
+    distortion: Distortion<R>,
+    rect: SMatrix<R, 3, 3>,
     cache: Cache<R>,
 }
 
@@ -282,7 +284,6 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         distortion: Distortion<R>,
         rect: SMatrix<R, 3, 3>,
     ) -> Result<Self> {
-        let is_opencv_compatible = p[(0, 1)] == zero();
         let pnorm = p.clone() / p[(2, 2)].clone();
         let rect_t = rect.transpose();
         let mut rti = Matrix3::<R>::identity();
@@ -292,7 +293,6 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
 
         let cache = Cache { pnorm, rect_t, rti };
         Ok(Self {
-            is_opencv_compatible,
             p,
             k,
             distortion,
@@ -661,6 +661,58 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         result
     }
 
+    /// The projection matrix `P`.
+    #[inline]
+    pub fn p(&self) -> &SMatrix<R, 3, 4> {
+        &self.p
+    }
+
+    /// The camera matrix `K` of the distorted image.
+    #[inline]
+    pub fn k(&self) -> &SMatrix<R, 3, 3> {
+        &self.k
+    }
+
+    /// The (stereo) rectification matrix.
+    #[inline]
+    pub fn rect(&self) -> &SMatrix<R, 3, 3> {
+        &self.rect
+    }
+
+    /// The lens distortion.
+    #[inline]
+    pub fn distortion(&self) -> &Distortion<R> {
+        &self.distortion
+    }
+
+    /// The lens distortion, to change it in place.
+    #[inline]
+    pub fn distortion_mut(&mut self) -> &mut Distortion<R> {
+        &mut self.distortion
+    }
+
+    /// Take the intrinsics apart into `(p, k, distortion, rect)`, the
+    /// arguments of [`from_components`](Self::from_components), e.g. to
+    /// build changed intrinsics.
+    pub fn into_components(
+        self,
+    ) -> (
+        SMatrix<R, 3, 4>,
+        SMatrix<R, 3, 3>,
+        Distortion<R>,
+        SMatrix<R, 3, 3>,
+    ) {
+        (self.p, self.k, self.distortion, self.rect)
+    }
+
+    /// Whether these intrinsics are "OpenCV compatible", i.e. `P` has zero
+    /// skew. See [Skew and translation in
+    /// `P`](Self#skew-and-translation-in-p).
+    #[inline]
+    pub fn is_opencv_compatible(&self) -> bool {
+        self.p[(0, 1)] == zero()
+    }
+
     /// Return the horizontal focal length.
     #[inline]
     pub fn fx(&self) -> R {
@@ -690,6 +742,19 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     pub fn cy(&self) -> R {
         self.p[(1, 2)].clone()
     }
+}
+
+#[test]
+fn components_roundtrip_and_distortion_mut() {
+    let mut i = RosOpenCvIntrinsics::from_params(1.0, 2.0, 3.0, 4.0, 5.0);
+    *i.distortion_mut().radial1_mut() = 0.1;
+    assert_eq!(i.distortion().radial1(), 0.1);
+    assert!(!i.is_opencv_compatible());
+    let (p, k, distortion, rect) = i.clone().into_components();
+    assert_eq!(
+        RosOpenCvIntrinsics::from_components(p, k, distortion, rect).unwrap(),
+        i
+    );
 }
 
 #[test]
