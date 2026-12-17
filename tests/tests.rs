@@ -617,6 +617,16 @@ mod distortion_api_tests {
     }
 
     #[test]
+    #[expect(deprecated, reason = "the deprecated name must keep working")]
+    fn is_opencv_compatible_is_has_zero_skew() {
+        for skew in [0.0, 2.0] {
+            let i = RosOpenCvIntrinsics::from_params(100.0, skew, 100.0, 320.0, 240.0);
+            assert_eq!(i.is_opencv_compatible(), i.has_zero_skew());
+            assert_eq!(i.has_zero_skew(), skew == 0.0);
+        }
+    }
+
+    #[test]
     fn zero_is_linear_plumb_bob() {
         let d = Distortion::<f64>::zero();
         assert_eq!(d.model(), DistortionModel::PlumbBob);

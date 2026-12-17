@@ -181,9 +181,8 @@ pub type Result<T> = core::result::Result<T, Error>;
 ///   sheared normalized coordinates `(x + P[(0, 1)] / P[(0, 0)] * y, y)`.
 ///   Models with skew after the distortion, like `alpha_c` of the Camera
 ///   Calibration Toolbox for Matlab (and so MultiCamSelfCal), give different
-///   results. Without distortion, the two agree. Intrinsics with skew in `P`
-///   have [`is_opencv_compatible`](Self::is_opencv_compatible) set to
-///   `false`.
+///   results. Without distortion, the two agree.
+///   [`has_zero_skew`](Self::has_zero_skew) tells whether `P` has skew.
 /// - The translation of `P`, `(P[(0, 3)], P[(1, 3)])` (non-zero for the
 ///   second camera of a stereo pair), is subtracted by [`distort`] but not
 ///   added back by [`undistort`], as in ROS's `image_geometry`
@@ -709,12 +708,22 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         (self.p, self.k, self.distortion, self.rect)
     }
 
-    /// Whether these intrinsics are "OpenCV compatible", i.e. `P` has zero
-    /// skew. See [Skew and translation in
-    /// `P`](Self#skew-and-translation-in-p).
+    /// Whether the skew of `P`, [`skew`](Self::skew), is exactly zero, as it
+    /// should be (see [Skew and translation in
+    /// `P`](Self#skew-and-translation-in-p)).
+    #[inline]
+    pub fn has_zero_skew(&self) -> bool {
+        self.skew() == zero()
+    }
+
+    /// Whether `P` has zero skew.
+    #[deprecated(
+        since = "0.18.0",
+        note = "renamed to `has_zero_skew`, which says what it checks"
+    )]
     #[inline]
     pub fn is_opencv_compatible(&self) -> bool {
-        self.p[(0, 1)] == zero()
+        self.has_zero_skew()
     }
 
     /// Return the horizontal focal length.
@@ -761,7 +770,7 @@ fn components_roundtrip_and_distortion_mut() {
     let mut i = RosOpenCvIntrinsics::from_params(1.0, 2.0, 3.0, 4.0, 5.0);
     *i.distortion_mut().radial1_mut() = 0.1;
     assert_eq!(i.distortion().radial1(), 0.1);
-    assert!(!i.is_opencv_compatible());
+    assert!(!i.has_zero_skew());
     let (p, k, distortion, rect) = i.clone().into_components();
     assert_eq!(
         RosOpenCvIntrinsics::from_components(p, k, distortion, rect).unwrap(),
