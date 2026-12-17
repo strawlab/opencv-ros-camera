@@ -320,10 +320,6 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
     /// This takes coordinates from, e.g., a linear camera model and warps them
     /// into their distorted counterparts. This distortion thus models the
     /// action of a real lens.
-    #[expect(
-        clippy::many_single_char_names,
-        reason = "variable names follow the OpenCV distortion equations"
-    )]
     pub fn distort<NPTS, IN>(
         &self,
         undistorted: &UndistortedPixels<R, NPTS, IN>,
@@ -346,6 +342,20 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         let cy = p[(1, 2)].clone();
         let ty = p[(1, 3)].clone();
 
+        for i in 0..undistorted.data.nrows() {
+            let x = (undistorted.data[(i, 0)].clone() - cx.clone() - tx.clone()) / fx.clone();
+            let y = (undistorted.data[(i, 1)].clone() - cy.clone() - ty.clone()) / fy.clone();
+            let (u, v) = self.distort_normalized(x, y);
+            result.data[(i, 0)] = u;
+            result.data[(i, 1)] = v;
+        }
+        result
+    }
+
+    /// Distort one point given in normalized coordinates of `P`, i.e. after
+    /// removing `P`'s focal length, principal point and translation, and
+    /// return its distorted pixel coordinates.
+    fn distort_normalized(&self, x: R, y: R) -> (R, R) {
         let one: R = one();
         let two: R = convert(2.0);
 
@@ -360,44 +370,26 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         let kfy = k[(1, 1)].clone();
         let kcy = k[(1, 2)].clone();
 
-        for i in 0..undistorted.data.nrows() {
-            let x = (undistorted.data[(i, 0)].clone() - cx.clone() - tx.clone()) / fx.clone();
-            let y = (undistorted.data[(i, 1)].clone() - cy.clone() - ty.clone()) / fy.clone();
+        let xy1 = Vector3::new(x, y, one.clone());
+        let xyw = self.cache.rect_t.clone() * xy1;
+        let xp = xyw[0].clone() / xyw[2].clone();
+        let yp = xyw[1].clone() / xyw[2].clone();
 
-            let xy1 = Vector3::new(x.clone(), y.clone(), one.clone());
-            let xyw = self.cache.rect_t.clone() * xy1;
-            let xp = xyw[0].clone() / xyw[2].clone();
-            let yp = xyw[1].clone() / xyw[2].clone();
+        let r2 = xp.clone() * xp.clone() + yp.clone() * yp.clone();
+        let r4 = r2.clone() * r2.clone();
+        let r6 = r4.clone() * r2.clone();
+        let a1 = two.clone() * xp.clone() * yp.clone();
 
-            let r2 = xp.clone() * xp.clone() + yp.clone() * yp.clone();
-            let r4 = r2.clone() * r2.clone();
-            let r6 = r4.clone() * r2.clone();
-            let a1 = two.clone() * xp.clone() * yp.clone();
+        // For the plumb bob model k4 = k5 = k6 = 0, so the denominator is
+        // exactly 1.
+        let barrel = (one.clone() + k1 * r2.clone() + k2 * r4.clone() + k3 * r6.clone())
+            / (one + k4 * r2.clone() + k5 * r4 + k6 * r6);
+        let xpp = xp.clone() * barrel.clone()
+            + p1.clone() * a1.clone()
+            + p2.clone() * (r2.clone() + two.clone() * (xp.clone() * xp.clone()));
+        let ypp = yp.clone() * barrel + p1 * (r2 + two * (yp.clone() * yp)) + p2 * a1;
 
-            // For the plumb bob model k4 = k5 = k6 = 0, so the denominator is
-            // exactly 1.
-            let barrel = (one.clone()
-                + k1.clone() * r2.clone()
-                + k2.clone() * r4.clone()
-                + k3.clone() * r6.clone())
-                / (one.clone()
-                    + k4.clone() * r2.clone()
-                    + k5.clone() * r4.clone()
-                    + k6.clone() * r6.clone());
-            let xpp = xp.clone() * barrel.clone()
-                + p1.clone() * a1.clone()
-                + p2.clone() * (r2.clone() + two.clone() * (xp.clone() * xp.clone()));
-            let ypp = yp.clone() * barrel.clone()
-                + p1.clone() * (r2.clone() + two.clone() * (yp.clone() * yp.clone()))
-                + p2.clone() * a1.clone();
-
-            let u = xpp.clone() * kfx.clone() + kcx.clone();
-            let v = ypp.clone() * kfy.clone() + kcy.clone();
-
-            result.data[(i, 0)] = u;
-            result.data[(i, 1)] = v;
-        }
-        result
+        (xpp * kfx + kcx, ypp * kfy + kcy)
     }
 
     /// Convert distorted pixel coordinates to undistorted pixel coordinates.
@@ -900,8 +892,36 @@ impl<R: RealField> IntrinsicParameters<R> for RosOpenCvIntrinsics<R> {
         NPTS: Dim,
         DefaultAllocator: Allocator<NPTS, U2>,
     {
-        let undistorted = self.camera_to_undistorted_pixel(camera);
-        self.distort(&undistorted)
+        // Equal to `self.distort(&self.camera_to_undistorted_pixel(camera))`,
+        // but without the round trip through pixel coordinates: adding and
+        // then subtracting the principal point loses precision when it is
+        // large compared to the rest (issue #3).
+        let mut result = Pixels::new(OMatrix::zeros_generic(
+            NPTS::from_usize(camera.data.nrows()),
+            U2::from_usize(2),
+        ));
+        let p = &self.p;
+        // The rows of `P` with the principal point (and, for the bottom row,
+        // nothing) taken out symbolically: `u - cx = (row_x . X) / (row_w . X)`.
+        let row_w = p.row(2).clone_owned();
+        let row_x = p.row(0) - row_w.clone() * p[(0, 2)].clone();
+        let row_y = p.row(1) - row_w.clone() * p[(1, 2)].clone();
+        for i in 0..camera.data.nrows() {
+            let xh = nalgebra::Vector4::new(
+                camera.data[(i, 0)].clone(),
+                camera.data[(i, 1)].clone(),
+                camera.data[(i, 2)].clone(),
+                one(),
+            );
+            let w = row_w.dot(&xh.transpose());
+            let x =
+                (row_x.dot(&xh.transpose()) / w.clone() - p[(0, 3)].clone()) / p[(0, 0)].clone();
+            let y = (row_y.dot(&xh.transpose()) / w - p[(1, 3)].clone()) / p[(1, 1)].clone();
+            let (u, v) = self.distort_normalized(x, y);
+            result.data[(i, 0)] = u;
+            result.data[(i, 1)] = v;
+        }
+        result
     }
 }
 

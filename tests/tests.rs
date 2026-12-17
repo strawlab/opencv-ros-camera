@@ -835,3 +835,94 @@ mod serde_format_tests {
         assert!(postcard::from_bytes::<RosOpenCvIntrinsics<f64>>(&old).is_err());
     }
 }
+
+/// `camera_to_pixel` against exact values (50 significant digits) for
+/// random cases made by `opencv/gen_projection.py`: realistic cameras, and
+/// the extreme ones of issue #3 (focal lengths of 0.1 to 2 px, principal
+/// points up to 1000 px away, points behind the camera).
+mod projection_tests {
+    use cam_geom::{IntrinsicParameters, Points};
+    use nalgebra::{RowVector3, Vector5};
+    use opencv_ros_camera::*;
+
+    /// Error relative to the value, or absolute below 1 px.
+    fn rel(a: f64, b: f64) -> f64 {
+        (a - b).abs() / b.abs().max(1.0)
+    }
+
+    #[test]
+    fn camera_to_pixel_is_accurate() {
+        let csv = include_str!("opencv/projection.csv");
+        let mut n = 0;
+        for line in csv.lines().skip(1) {
+            let mut fields = line.split(',');
+            let set = fields.next().unwrap();
+            let v: Vec<f64> = fields.map(|s| s.parse().unwrap()).collect();
+            let [fx, fy, cx, cy, k1, k2, p1, p2, k3, x, y, z, _, _, u, v] = v[..] else {
+                panic!("bad line: {line}");
+            };
+            let cam = RosOpenCvIntrinsics::from_params_with_distortion(
+                fx,
+                0.0,
+                fy,
+                cx,
+                cy,
+                Distortion::from_opencv_vec(Vector5::new(k1, k2, p1, p2, k3)),
+            );
+            let px = cam.camera_to_pixel(&Points::new(RowVector3::new(x, y, z)));
+            let err = rel(px.data[(0, 0)], u).max(rel(px.data[(0, 1)], v));
+            // Going through undistorted pixel coordinates, as before the fix
+            // for issue #3, gives errors up to about 1e-12 here.
+            assert!(err < 5e-14, "{set} case: relative error {err:e}: {line}");
+            n += 1;
+        }
+        assert_eq!(n, 200);
+    }
+}
+
+/// `camera_to_pixel()` computes `distort(camera_to_undistorted_pixel())`
+/// without the round trip through pixel coordinates. Check that this holds
+/// for general intrinsics, too: skew and translation in `P`, a `K` that
+/// differs from `P`, and an affine (not rotation) rectification matrix with
+/// translation, as flydra-mvg uses to store MultiCamSelfCal calibrations.
+mod camera_to_pixel_tests {
+    use cam_geom::{IntrinsicParameters, Points};
+    use nalgebra::{Matrix3, Matrix3x4, OMatrix, U3, Vector5};
+    use opencv_ros_camera::*;
+
+    #[test]
+    fn camera_to_pixel_equals_distort_of_undistorted_pixel() {
+        #[rustfmt::skip]
+        let p = Matrix3x4::new(
+            1200.0,  3.0, 650.0, -120.0,
+               0.0, 1150.0, 470.0,  15.0,
+               0.0,    0.0,   1.0,   0.0,
+        );
+        #[rustfmt::skip]
+        let k = Matrix3::new(
+            1210.0,    0.0, 640.0,
+               0.0, 1160.0, 480.0,
+               0.0,    0.0,   1.0,
+        );
+        // flydra-mvg's MCSC form, transposed: diagonal scale plus offset.
+        #[rustfmt::skip]
+        let rect_t = Matrix3::new(
+            1.02,  0.0,  0.008,
+             0.0, 0.99, -0.011,
+             0.0,  0.0,   1.0,
+        );
+        let distortion = Distortion::from_opencv_vec(Vector5::new(-0.2, 0.05, 0.001, -0.002, 0.01));
+        let cam =
+            RosOpenCvIntrinsics::from_components(p, k, distortion, rect_t.transpose()).unwrap();
+
+        let points = Points::new(OMatrix::<f64, U3, U3>::new(
+            0.1, -0.2, 1.0, //
+            -0.4, 0.3, 2.0, //
+            0.7, 0.5, 1.5,
+        ));
+        let direct = cam.camera_to_pixel(&points);
+        let via_undistorted = cam.distort(&cam.camera_to_undistorted_pixel(&points));
+        let diff = (direct.data - via_undistorted.data).abs().max();
+        assert!(diff < 1e-9, "{diff}");
+    }
+}
