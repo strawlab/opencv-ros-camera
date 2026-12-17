@@ -184,3 +184,119 @@ mod deserialize_error_tests {
         );
     }
 }
+
+/// The ROS camera calibration YAML format, as written by ROS 1 and ROS 2. The
+/// `ros2-*.yaml` fixtures come from ROS's own tests.
+#[cfg(feature = "serde-serialize")]
+mod ros_format_tests {
+    use opencv_ros_camera::*;
+
+    fn read(fname: &str) -> Result<NamedIntrinsicParameters<f64>> {
+        let path = format!("{}/tests/ros/{fname}", env!("CARGO_MANIFEST_DIR"));
+        from_ros_yaml(std::fs::File::open(path).unwrap())
+    }
+
+    /// `camera.yaml` with the given top-level keys removed.
+    fn camera_yaml_without(keys: &[&str]) -> String {
+        include_str!("ros/camera.yaml")
+            .lines()
+            .filter(|line| !keys.iter().any(|k| line.starts_with(&format!("{k}:"))))
+            .map(|line| format!("{line}\n"))
+            .collect()
+    }
+
+    #[test]
+    fn file_without_binning_or_roi() {
+        let named = read("ros2-camera-info-manager.yaml").unwrap();
+        assert_eq!(named.name.as_deref(), Some("08144361026320a0"));
+        assert_eq!((named.width, named.height), (640, 480));
+        assert_eq!(
+            (named.binning_x, named.binning_y, named.roi),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn binning_and_roi_are_kept() {
+        let named = read("ros2-binning-roi.yaml").unwrap();
+        assert_eq!((named.binning_x, named.binning_y), (Some(1), Some(2)));
+        assert_eq!(
+            named.roi,
+            Some(RosRegionOfInterest {
+                x_offset: 20,
+                y_offset: 180,
+                height: 300,
+                width: 600,
+                do_rectify: true,
+            })
+        );
+    }
+
+    #[test]
+    fn unsupported_distortion_model_is_named() {
+        let err = read("ros2-rational-polynomial.yaml").unwrap_err();
+        let Error::UnknownDistortionModel(model) = &err else {
+            panic!("unexpected error: {err:?}");
+        };
+        assert_eq!(model.name(), "rational_polynomial");
+        assert_eq!(
+            err.to_string(),
+            "unknown distortion model `rational_polynomial`"
+        );
+    }
+
+    #[test]
+    fn missing_camera_name_is_none() {
+        let yaml = camera_yaml_without(&["camera_name"]);
+        let named: NamedIntrinsicParameters<f64> = from_ros_yaml(yaml.as_bytes()).unwrap();
+        assert_eq!(named.name, None);
+    }
+
+    #[test]
+    fn camera_named_unknown_is_not_confused_with_missing_name() {
+        let yaml = camera_yaml_without(&["camera_name"]) + "camera_name: unknown\n";
+        let named: NamedIntrinsicParameters<f64> = from_ros_yaml(yaml.as_bytes()).unwrap();
+        assert_eq!(named.name.as_deref(), Some("unknown"));
+    }
+
+    #[test]
+    fn missing_distortion_model_means_plumb_bob() {
+        let yaml = camera_yaml_without(&["distortion_model"]);
+        let info: RosCameraInfo<f64> = serde_saphyr::from_str(&yaml).unwrap();
+        assert_eq!(info.distortion_model, None);
+        let with_model: NamedIntrinsicParameters<f64> =
+            from_ros_yaml(include_bytes!("ros/camera.yaml").as_slice()).unwrap();
+        let without_model = NamedIntrinsicParameters::try_from(info).unwrap();
+        assert_eq!(without_model.intrinsics, with_model.intrinsics);
+    }
+
+    #[test]
+    fn conversion_to_ros_camera_info_and_back_keeps_everything() {
+        let mut named = read("ros2-binning-roi.yaml").unwrap();
+        named.name = None;
+        let info = RosCameraInfo::from(named.clone());
+        assert_eq!(info.camera_name, None);
+        assert_eq!(info.distortion_model.as_deref(), Some("plumb_bob"));
+        assert_eq!((info.binning_x, info.binning_y), (Some(1), Some(2)));
+        let back = NamedIntrinsicParameters::try_from(info).unwrap();
+        assert_eq!(back.name, named.name);
+        assert_eq!(back.intrinsics, named.intrinsics);
+        assert_eq!(
+            (back.binning_x, back.binning_y),
+            (named.binning_x, named.binning_y)
+        );
+        assert_eq!(back.roi, named.roi);
+    }
+
+    #[test]
+    fn new_has_no_optional_fields() {
+        let named = read("ros2-camera-info-manager.yaml").unwrap();
+        let fresh = NamedIntrinsicParameters::new(640, 480, named.intrinsics.clone());
+        assert_eq!(fresh.name, None);
+        assert_eq!(
+            (fresh.binning_x, fresh.binning_y, fresh.roi),
+            (None, None, None)
+        );
+        assert_eq!(fresh.intrinsics, named.intrinsics);
+    }
+}

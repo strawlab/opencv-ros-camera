@@ -1,0 +1,24 @@
+# From github.com/ros-perception/image_common (rolling branch),
+# camera_calibration_parsers/test/test_parse_yml.cpp, kValidCalib8.
+# Copyright 2018 Open Source Robotics Foundation, Inc. Licensed under the
+# Apache License, Version 2.0.
+image_width: 640
+image_height: 480
+camera_name: mono_left
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+distortion_model: rational_polynomial
+distortion_coefficients:
+  rows: 1
+  cols: 8
+  data: [1, 2, 3, 4, 5, 6, 7, 8]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]

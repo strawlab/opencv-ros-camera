@@ -21,7 +21,9 @@ use cam_geom::{
 #[cfg(feature = "std")]
 mod ros_file_support;
 #[cfg(feature = "std")]
-pub use ros_file_support::{NamedIntrinsicParameters, RosCameraInfo, RosMatrix};
+pub use ros_file_support::{
+    NamedIntrinsicParameters, RosCameraInfo, RosMatrix, RosRegionOfInterest,
+};
 
 #[cfg(feature = "serde-serialize")]
 pub use ros_file_support::from_ros_yaml;
@@ -38,9 +40,11 @@ pub enum Error {
     ///
     /// See [`YamlParseError`] for details of what went wrong.
     YamlParseError(YamlParseError),
-    #[error("unknown distortion model")]
+    #[error("unknown distortion model {0}")]
     /// unknown distortion model
-    UnknownDistortionModel,
+    ///
+    /// See [`UnknownDistortionModel`] for the model's name.
+    UnknownDistortionModel(UnknownDistortionModel),
     #[error("bad matrix size")]
     /// bad matrix size
     BadMatrixSize,
@@ -84,6 +88,48 @@ impl core::fmt::Display for YamlParseError {
         #[cfg(not(feature = "serde-serialize"))]
         {
             // Never constructed without the `serde-serialize` feature.
+            let _ = f;
+            Ok(())
+        }
+    }
+}
+
+/// The name of a distortion model this crate does not support, carried by
+/// [`Error::UnknownDistortionModel`].
+///
+/// Only constructed when converting a `RosCameraInfo`, which requires the
+/// `std` feature.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct UnknownDistortionModel {
+    #[cfg(feature = "std")]
+    name: String,
+}
+
+impl UnknownDistortionModel {
+    #[cfg(feature = "std")]
+    pub(crate) fn new(name: String) -> Self {
+        Self { name }
+    }
+
+    /// The name of the distortion model, e.g. `rational_polynomial`.
+    ///
+    /// Requires the `std` feature.
+    #[cfg(feature = "std")]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl core::fmt::Display for UnknownDistortionModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        #[cfg(feature = "std")]
+        {
+            write!(f, "`{}`", self.name)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            // Never constructed without the `std` feature.
             let _ = f;
             Ok(())
         }

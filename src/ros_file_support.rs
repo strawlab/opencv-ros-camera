@@ -13,7 +13,7 @@ use nalgebra as na;
 
 #[cfg(feature = "serde-serialize")]
 use crate::YamlParseError;
-use crate::{Error, Result, RosOpenCvIntrinsics};
+use crate::{Error, Result, RosOpenCvIntrinsics, UnknownDistortionModel};
 
 #[cfg(feature = "serde-serialize")]
 use serde::{Deserialize, Serialize};
@@ -26,30 +26,86 @@ use serde::{Deserialize, Serialize};
 /// To create an instance of this structure from a
 /// [`NamedIntrinsicParameters`] struct, use [`RosCameraInfo::from()`].
 ///
-/// This structure implements the format written by `writeCalibrationYml` in ROS
-/// code `camera_calibration_parsers/src/parse_yml.cpp`. It can be serialized or
-/// deserialized with serde. (It is strange that writeCalibrationYml has its own
-/// serializer rather than using the ROS message type
-/// [`sensor_msgs/CameraInfo`](http://docs.ros.org/melodic/api/sensor_msgs/html/msg/CameraInfo.html).)
+/// This structure implements the YAML format written by ROS 1 and ROS 2:
+/// both by `writeCalibrationYml` in `camera_calibration_parsers` (used by
+/// `camera_info_manager`) and by the `camera_calibration` calibrator. It can
+/// be serialized or deserialized with serde. The format has no version
+/// number; it has grown by adding keys, which ROS readers treat as optional.
+/// The optional keys are `Option`s here, `None` when absent, and are not
+/// written when `None`. The fields mirror the ROS message
+/// [`sensor_msgs/CameraInfo`](https://docs.ros.org/en/rolling/p/sensor_msgs/msg/CameraInfo.html).
+///
+/// This struct is `#[non_exhaustive]` so that keys ROS adds in future can be
+/// supported without a breaking change.
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RosCameraInfo<R: RealField> {
     /// The width of the image sensor (in pixels).
     pub image_width: usize,
     /// The height of the image sensor (in pixels).
     pub image_height: usize,
-    /// The name of the camera.
-    pub camera_name: String,
+    /// The name of the camera, or `None` if the file does not give one.
+    #[cfg_attr(
+        feature = "serde-serialize",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub camera_name: Option<String>,
     /// The camera matrix `k`.
     pub camera_matrix: RosMatrix<R>,
-    /// The name of the distortion model. Only "plumb_bob" is supported.
-    pub distortion_model: String,
+    /// The name of the distortion model, or `None` if the file does not give
+    /// one, in which case ROS assumes `plumb_bob`. Only `plumb_bob` is
+    /// supported.
+    #[cfg_attr(
+        feature = "serde-serialize",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub distortion_model: Option<String>,
     /// The coefficients of the distortion parameters.
     pub distortion_coefficients: RosMatrix<R>,
     /// The stereo rectification matrix.
     pub rectification_matrix: RosMatrix<R>,
     /// The projection matrix `p`.
     pub projection_matrix: RosMatrix<R>,
+    /// Horizontal binning, if given. In ROS, both 0 and 1 mean no binning.
+    #[cfg_attr(
+        feature = "serde-serialize",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub binning_x: Option<u32>,
+    /// Vertical binning, if given. In ROS, both 0 and 1 mean no binning.
+    #[cfg_attr(
+        feature = "serde-serialize",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub binning_y: Option<u32>,
+    /// Region of interest, if given.
+    #[cfg_attr(
+        feature = "serde-serialize",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub roi: Option<RosRegionOfInterest>,
+}
+
+/// Region of interest, as in the ROS message
+/// [`sensor_msgs/RegionOfInterest`](https://docs.ros.org/en/rolling/p/sensor_msgs/msg/RegionOfInterest.html).
+///
+/// In ROS, a region of interest with all fields zero means the full
+/// resolution.
+#[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RosRegionOfInterest {
+    /// Leftmost pixel of the region of interest.
+    pub x_offset: u32,
+    /// Topmost pixel of the region of interest.
+    pub y_offset: u32,
+    /// Height of the region of interest.
+    pub height: u32,
+    /// Width of the region of interest.
+    pub width: u32,
+    /// Whether a rectified image should be computed for this region of
+    /// interest, rather than for the full image.
+    pub do_rectify: bool,
 }
 
 impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
@@ -68,10 +124,13 @@ impl<R: RealField> From<NamedIntrinsicParameters<R>> for RosCameraInfo<R> {
             image_height: orig.height,
             camera_name: orig.name,
             camera_matrix: to_ros(orig.intrinsics.k),
-            distortion_model: "plumb_bob".to_string(),
+            distortion_model: Some("plumb_bob".to_string()),
             distortion_coefficients: to_ros_matrix(1, 5, distortion.as_slice()),
             rectification_matrix: to_ros(orig.intrinsics.rect),
             projection_matrix: to_ros(orig.intrinsics.p),
+            binning_x: orig.binning_x,
+            binning_y: orig.binning_y,
+            roi: orig.roi,
         }
     }
 }
@@ -160,24 +219,58 @@ where
 /// A struct with `RosOpenCvIntrinsics`, camera name and image sensor dimensions.
 ///
 /// This is primarily used to read YAML files saved by ROS. Create this struct
-/// with the [`from_ros_yaml`](fn.from_ros_yaml.html) function.
+/// with the [`from_ros_yaml`](fn.from_ros_yaml.html) function, or with
+/// [`NamedIntrinsicParameters::new()`] and then set the optional fields.
 ///
 /// To extract a [`RosOpenCvIntrinsics`]
 /// structure from this struct, use the
 /// [`intrinsics`](NamedIntrinsicParameters::intrinsics)
 /// field.
 ///
+/// As in ROS, the intrinsic parameters describe the full-resolution sensor.
+/// If [`binning_x`](Self::binning_x), [`binning_y`](Self::binning_y) or
+/// [`roi`](Self::roi) say that images are binned or cropped, pixel
+/// coordinates in those images must be adjusted accordingly; this crate does
+/// not do that for you.
+///
+/// This struct is `#[non_exhaustive]` so that fields can be added without a
+/// breaking change.
+///
 /// See the [module-level documentation for more information](crate).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NamedIntrinsicParameters<R: RealField> {
-    /// Name of the camera.
-    pub name: String,
+    /// Name of the camera, if known.
+    pub name: Option<String>,
     /// The width of the image sensor (in pixels).
     pub width: usize,
     /// The height of the image sensor (in pixels).
     pub height: usize,
     /// The intrinsic parameters.
     pub intrinsics: RosOpenCvIntrinsics<R>,
+    /// Horizontal binning, if known. In ROS, both 0 and 1 mean no binning.
+    pub binning_x: Option<u32>,
+    /// Vertical binning, if known. In ROS, both 0 and 1 mean no binning.
+    pub binning_y: Option<u32>,
+    /// Region of interest, if known.
+    pub roi: Option<RosRegionOfInterest>,
+}
+
+impl<R: RealField> NamedIntrinsicParameters<R> {
+    /// Create from the sensor dimensions and intrinsic parameters, with no
+    /// name, binning or region of interest. Set those fields afterwards if
+    /// needed.
+    pub fn new(width: usize, height: usize, intrinsics: RosOpenCvIntrinsics<R>) -> Self {
+        Self {
+            name: None,
+            width,
+            height,
+            intrinsics,
+            binning_x: None,
+            binning_y: None,
+            roi: None,
+        }
+    }
 }
 
 impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
@@ -186,8 +279,15 @@ impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
         let intrinsics = {
             let p = get_nalgebra_matrix(&ros_camera.projection_matrix)?;
             let k: SMatrix<R, 3, 3> = get_nalgebra_matrix(&ros_camera.camera_matrix)?;
-            if ros_camera.distortion_model != "plumb_bob" {
-                return Err(Error::UnknownDistortionModel);
+            // As in ROS, a missing distortion model means plumb bob.
+            match ros_camera.distortion_model {
+                None => {}
+                Some(ref model) if model == "plumb_bob" => {}
+                Some(model) => {
+                    return Err(Error::UnknownDistortionModel(UnknownDistortionModel::new(
+                        model,
+                    )));
+                }
             }
             let d: RowVector5<R> = get_nalgebra_matrix(&ros_camera.distortion_coefficients)?;
             let rect: Matrix3<R> = get_nalgebra_matrix(&ros_camera.rectification_matrix)?;
@@ -199,6 +299,9 @@ impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
             width: ros_camera.image_width,
             height: ros_camera.image_height,
             intrinsics,
+            binning_x: ros_camera.binning_x,
+            binning_y: ros_camera.binning_y,
+            roi: ros_camera.roi,
         })
     }
 }
