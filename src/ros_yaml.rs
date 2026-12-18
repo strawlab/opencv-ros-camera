@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Distortion, DistortionModel, Error, NamedIntrinsicParameters, Result, RosOpenCvIntrinsics,
-    RosRegionOfInterest, UnknownDistortionModel, YamlError,
+    RosRegionOfInterest, UNKNOWN_CAMERA_NAME, UnknownDistortionModel, YamlError,
 };
 
 /// The YAML layout written by ROS 1 and ROS 2, both by `writeCalibrationYml`
@@ -32,8 +32,9 @@ use crate::{
 struct RosCameraInfo<R: RealField> {
     image_width: usize,
     image_height: usize,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    camera_name: Option<String>,
+    /// ROS writers always write it; ROS readers use "unknown" when absent.
+    #[serde(default = "unknown_camera_name")]
+    camera_name: String,
     camera_matrix: RosMatrix<R>,
     /// ROS assumes `plumb_bob` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,6 +59,10 @@ struct RosMatrix<R: RealField> {
     /// Written in flow style (`[a, b, c]`), as ROS writes it.
     #[serde(serialize_with = "flow_seq")]
     data: Vec<R>,
+}
+
+fn unknown_camera_name() -> String {
+    UNKNOWN_CAMERA_NAME.to_string()
 }
 
 fn flow_seq<S: serde::Serializer, R: Serialize>(
@@ -174,9 +179,12 @@ impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
         let distortion = Distortion::new(model, &d.data)?;
         let rect: Matrix3<R> = info.rectification_matrix.to_nalgebra()?;
         let intrinsics = RosOpenCvIntrinsics::from_components(p, k, distortion, rect)?;
-        let mut named =
-            NamedIntrinsicParameters::new(info.image_width, info.image_height, intrinsics);
-        named.name = info.camera_name;
+        let mut named = NamedIntrinsicParameters::new(
+            info.camera_name,
+            info.image_width,
+            info.image_height,
+            intrinsics,
+        );
         named.binning_x = info.binning_x;
         named.binning_y = info.binning_y;
         named.roi = info.roi.map(RosRegionOfInterest::from);
@@ -192,8 +200,9 @@ impl<R: RealField> TryFrom<RosCameraInfo<R>> for NamedIntrinsicParameters<R> {
 /// the `camera_calibration` calibrator. The keys are those of the ROS message
 /// [`sensor_msgs/CameraInfo`](https://docs.ros.org/en/rolling/p/sensor_msgs/msg/CameraInfo.html).
 /// The optional keys (`camera_name`, `distortion_model`, `binning_x`,
-/// `binning_y` and `roi`) may be absent; as in ROS, a missing
-/// `distortion_model` means `plumb_bob`.
+/// `binning_y` and `roi`) may be absent; as in ROS, a missing `camera_name`
+/// reads as [`UNKNOWN_CAMERA_NAME`] and a missing `distortion_model` means
+/// `plumb_bob`.
 ///
 /// Every file is checked: matrix sizes, the distortion model and its number
 /// of coefficients, and an invertible rectification matrix. Unknown keys are

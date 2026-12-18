@@ -8,6 +8,9 @@ use nalgebra::RealField;
 
 use crate::RosOpenCvIntrinsics;
 
+/// The camera name ROS uses when a calibration file gives none.
+pub const UNKNOWN_CAMERA_NAME: &str = "unknown";
+
 /// Region of interest, as in the ROS message
 /// [`sensor_msgs/RegionOfInterest`](https://docs.ros.org/en/rolling/p/sensor_msgs/msg/RegionOfInterest.html).
 ///
@@ -54,8 +57,9 @@ pub struct RosRegionOfInterest {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct NamedIntrinsicParameters<R: RealField> {
-    /// Name of the camera, if known.
-    pub name: Option<String>,
+    /// Name of the camera. As in ROS, a file without one reads as
+    /// [`UNKNOWN_CAMERA_NAME`](crate::UNKNOWN_CAMERA_NAME).
+    pub name: String,
     /// The width of the image sensor (in pixels).
     pub width: usize,
     /// The height of the image sensor (in pixels).
@@ -71,12 +75,17 @@ pub struct NamedIntrinsicParameters<R: RealField> {
 }
 
 impl<R: RealField> NamedIntrinsicParameters<R> {
-    /// Create from the sensor dimensions and intrinsic parameters, with no
-    /// name, binning or region of interest. Set those fields afterwards if
-    /// needed.
-    pub fn new(width: usize, height: usize, intrinsics: RosOpenCvIntrinsics<R>) -> Self {
+    /// Create from the camera name, the sensor dimensions and the intrinsic
+    /// parameters, with no binning or region of interest. Set those fields
+    /// afterwards if needed.
+    pub fn new(
+        name: impl Into<String>,
+        width: usize,
+        height: usize,
+        intrinsics: RosOpenCvIntrinsics<R>,
+    ) -> Self {
         Self {
-            name: None,
+            name: name.into(),
             width,
             height,
             intrinsics,

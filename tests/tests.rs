@@ -234,7 +234,7 @@ mod ros_format_tests {
     #[test]
     fn file_without_binning_or_roi() {
         let named = read("ros2-camera-info-manager.yaml").unwrap();
-        assert_eq!(named.name.as_deref(), Some("08144361026320a0"));
+        assert_eq!(named.name, "08144361026320a0");
         assert_eq!((named.width, named.height), (640, 480));
         assert_eq!(
             (named.binning_x, named.binning_y, named.roi),
@@ -304,17 +304,11 @@ mod ros_format_tests {
     }
 
     #[test]
-    fn missing_camera_name_is_none() {
+    fn missing_camera_name_reads_as_unknown_as_in_ros() {
         let yaml = camera_yaml_without(&["camera_name"]);
         let named: NamedIntrinsicParameters<f64> = from_ros_yaml(yaml.as_bytes()).unwrap();
-        assert_eq!(named.name, None);
-    }
-
-    #[test]
-    fn camera_named_unknown_is_not_confused_with_missing_name() {
-        let yaml = camera_yaml_without(&["camera_name"]) + "camera_name: unknown\n";
-        let named: NamedIntrinsicParameters<f64> = from_ros_yaml(yaml.as_bytes()).unwrap();
-        assert_eq!(named.name.as_deref(), Some("unknown"));
+        assert_eq!(named.name, UNKNOWN_CAMERA_NAME);
+        assert_eq!(UNKNOWN_CAMERA_NAME, "unknown");
     }
 
     #[test]
@@ -328,12 +322,14 @@ mod ros_format_tests {
 
     #[test]
     fn writing_and_reading_back_keeps_everything() {
-        let mut named = read("ros2-binning-roi.yaml").unwrap();
-        named.name = None;
+        let named = read("ros2-binning-roi.yaml").unwrap();
         let mut yaml = Vec::new();
         to_ros_yaml(&mut yaml, &named).unwrap();
         let yaml = String::from_utf8(yaml).unwrap();
-        assert!(!yaml.contains("camera_name"), "{yaml}");
+        assert!(
+            yaml.contains(&format!("camera_name: {}\n", named.name)),
+            "{yaml}"
+        );
         assert!(yaml.contains("distortion_model: plumb_bob\n"), "{yaml}");
         assert!(yaml.contains("binning_x: 1\nbinning_y: 2\n"), "{yaml}");
         assert!(yaml.contains("roi:\n"), "{yaml}");
@@ -344,7 +340,7 @@ mod ros_format_tests {
     fn names_a_yaml_1_1_reader_would_misread_are_quoted() {
         let mut named = read("ros2-binning-roi.yaml").unwrap();
         for name in ["on", "2023-01-13", "1234", "null"] {
-            named.name = Some(name.into());
+            named.name = name.into();
             let mut yaml = Vec::new();
             to_ros_yaml(&mut yaml, &named).unwrap();
             let yaml = String::from_utf8(yaml).unwrap();
@@ -359,8 +355,8 @@ mod ros_format_tests {
     #[test]
     fn new_has_no_optional_fields() {
         let named = read("ros2-camera-info-manager.yaml").unwrap();
-        let fresh = NamedIntrinsicParameters::new(640, 480, named.intrinsics.clone());
-        assert_eq!(fresh.name, None);
+        let fresh = NamedIntrinsicParameters::new("cam", 640, 480, named.intrinsics.clone());
+        assert_eq!(fresh.name, "cam");
         assert_eq!(
             (fresh.binning_x, fresh.binning_y, fresh.roi),
             (None, None, None)
@@ -445,14 +441,16 @@ roi:
     }
 
     /// Optional fields that are `None` are left out, and read back as `None`.
+    /// The camera name is always written, as ROS does.
     #[test]
     fn none_fields_are_not_written() {
         let (read, _, _) = roundtrip::<f64>("camera.yaml");
-        let bare = NamedIntrinsicParameters::new(read.width, read.height, read.intrinsics);
+        let bare = NamedIntrinsicParameters::new("cam", read.width, read.height, read.intrinsics);
         let mut written = Vec::new();
         to_ros_yaml(&mut written, &bare).unwrap();
         let written = String::from_utf8(written).unwrap();
-        for key in ["camera_name", "binning_x", "binning_y", "roi"] {
+        assert!(written.contains("camera_name: cam\n"), "{written}");
+        for key in ["binning_x", "binning_y", "roi"] {
             assert!(!written.contains(key), "{key} in:\n{written}");
         }
         let reread: NamedIntrinsicParameters<f64> = from_ros_yaml(written.as_bytes()).unwrap();

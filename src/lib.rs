@@ -21,7 +21,7 @@ mod serde_format;
 #[cfg(feature = "std")]
 mod ros_file_support;
 #[cfg(feature = "std")]
-pub use ros_file_support::{NamedIntrinsicParameters, RosRegionOfInterest};
+pub use ros_file_support::{NamedIntrinsicParameters, RosRegionOfInterest, UNKNOWN_CAMERA_NAME};
 
 #[cfg(feature = "ros-yaml")]
 mod ros_yaml;
