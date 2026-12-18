@@ -10,15 +10,15 @@ mod serde_tests {
 
     fn check_roundtrip<R: RealField + serde::de::DeserializeOwned>(eps: R) {
         let buf = include_str!("ros/camera.yaml");
-        let ros_camera: RosCameraInfo<R> = serde_saphyr::from_str(buf).unwrap();
-
-        let width = ros_camera.image_width;
-        let height = ros_camera.image_height;
-
-        let named: NamedIntrinsicParameters<R> = ros_camera.try_into().unwrap();
-
-        let cam = named.intrinsics;
-        roundtrip_intrinsics(&cam, width, height, 5, 65, nalgebra::convert(eps));
+        let named: NamedIntrinsicParameters<R> = from_ros_yaml(buf.as_bytes()).unwrap();
+        roundtrip_intrinsics(
+            &named.intrinsics,
+            named.width,
+            named.height,
+            5,
+            65,
+            nalgebra::convert(eps),
+        );
     }
 
     #[test]
@@ -277,18 +277,18 @@ mod ros_format_tests {
         let d = named.intrinsics.distortion();
         assert_eq!(d.model(), DistortionModel::RationalPolynomial);
         assert_eq!(d.coefficients(), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
-        let info = RosCameraInfo::from(named);
-        assert_eq!(
-            info.distortion_model.as_deref(),
-            Some("rational_polynomial")
+        let mut yaml = Vec::new();
+        to_ros_yaml(&mut yaml, &named).unwrap();
+        let yaml = String::from_utf8(yaml).unwrap();
+        assert!(
+            yaml.contains("distortion_model: rational_polynomial\n"),
+            "{yaml}"
         );
-        assert_eq!(
-            (
-                info.distortion_coefficients.rows,
-                info.distortion_coefficients.cols
-            ),
-            (1, 8)
+        assert!(
+            yaml.contains("distortion_coefficients:\n  rows: 1\n  cols: 8\n"),
+            "{yaml}"
         );
+        assert_eq!(from_ros_yaml::<f64, _>(yaml.as_bytes()).unwrap(), named);
     }
 
     #[test]
@@ -320,30 +320,40 @@ mod ros_format_tests {
     #[test]
     fn missing_distortion_model_means_plumb_bob() {
         let yaml = camera_yaml_without(&["distortion_model"]);
-        let info: RosCameraInfo<f64> = serde_saphyr::from_str(&yaml).unwrap();
-        assert_eq!(info.distortion_model, None);
         let with_model: NamedIntrinsicParameters<f64> =
             from_ros_yaml(include_bytes!("ros/camera.yaml").as_slice()).unwrap();
-        let without_model = NamedIntrinsicParameters::try_from(info).unwrap();
+        let without_model: NamedIntrinsicParameters<f64> = from_ros_yaml(yaml.as_bytes()).unwrap();
         assert_eq!(without_model.intrinsics, with_model.intrinsics);
     }
 
     #[test]
-    fn conversion_to_ros_camera_info_and_back_keeps_everything() {
+    fn writing_and_reading_back_keeps_everything() {
         let mut named = read("ros2-binning-roi.yaml").unwrap();
         named.name = None;
-        let info = RosCameraInfo::from(named.clone());
-        assert_eq!(info.camera_name, None);
-        assert_eq!(info.distortion_model.as_deref(), Some("plumb_bob"));
-        assert_eq!((info.binning_x, info.binning_y), (Some(1), Some(2)));
-        let back = NamedIntrinsicParameters::try_from(info).unwrap();
-        assert_eq!(back.name, named.name);
-        assert_eq!(back.intrinsics, named.intrinsics);
-        assert_eq!(
-            (back.binning_x, back.binning_y),
-            (named.binning_x, named.binning_y)
-        );
-        assert_eq!(back.roi, named.roi);
+        let mut yaml = Vec::new();
+        to_ros_yaml(&mut yaml, &named).unwrap();
+        let yaml = String::from_utf8(yaml).unwrap();
+        assert!(!yaml.contains("camera_name"), "{yaml}");
+        assert!(yaml.contains("distortion_model: plumb_bob\n"), "{yaml}");
+        assert!(yaml.contains("binning_x: 1\nbinning_y: 2\n"), "{yaml}");
+        assert!(yaml.contains("roi:\n"), "{yaml}");
+        assert_eq!(from_ros_yaml::<f64, _>(yaml.as_bytes()).unwrap(), named);
+    }
+
+    #[test]
+    fn names_a_yaml_1_1_reader_would_misread_are_quoted() {
+        let mut named = read("ros2-binning-roi.yaml").unwrap();
+        for name in ["on", "2023-01-13", "1234", "null"] {
+            named.name = Some(name.into());
+            let mut yaml = Vec::new();
+            to_ros_yaml(&mut yaml, &named).unwrap();
+            let yaml = String::from_utf8(yaml).unwrap();
+            assert!(
+                yaml.contains(&format!("camera_name: \"{name}\"\n")),
+                "{yaml}"
+            );
+            assert_eq!(from_ros_yaml::<f64, _>(yaml.as_bytes()).unwrap(), named);
+        }
     }
 
     #[test]

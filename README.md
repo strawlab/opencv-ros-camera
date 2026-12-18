@@ -43,14 +43,20 @@ In greater detail:
   saved by ROS 1 or ROS 2, e.g. by the `camera_calibration` calibrator or in
   `~/.ros/camera_info/camera_name.yaml`, with
   [`from_ros_yaml`](fn.from_ros_yaml.html), and write them in the same format
-  with [`to_ros_yaml`](fn.to_ros_yaml.html). (Before version 0.18, this
-  feature was called `serde-serialize`.)
+  with [`to_ros_yaml`](fn.to_ros_yaml.html). These two functions are the
+  only way to read and write such files: every file read is validated, and
+  every file written has the layout ROS writes, readable by ROS's C++ and
+  Python tools. A file's contents are a
+  [`NamedIntrinsicParameters`](struct.NamedIntrinsicParameters.html).
+  (Before version 0.18, this feature was called `serde-serialize`, and the
+  file layout was also public as `RosCameraInfo`.)
 - When compiled with the `serde` feature, read and write the
   [`RosOpenCvIntrinsics`](struct.RosOpenCvIntrinsics.html) struct using
   serde. This works without the standard library or an allocator, e.g. with
   [postcard](https://crates.io/crates/postcard) on embedded devices. (The
-  `ros-yaml` feature includes this.) The serialized form is
-  documented and only changes in breaking releases.
+  `ros-yaml` feature includes this.) Use this to store intrinsics within
+  your own data; use the ROS YAML functions for calibration files. The
+  serialized form is documented and only changes in breaking releases.
 
 ## Skew: use zero
 

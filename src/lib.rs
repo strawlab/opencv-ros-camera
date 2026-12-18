@@ -21,12 +21,12 @@ mod serde_format;
 #[cfg(feature = "std")]
 mod ros_file_support;
 #[cfg(feature = "std")]
-pub use ros_file_support::{
-    NamedIntrinsicParameters, RosCameraInfo, RosMatrix, RosRegionOfInterest,
-};
+pub use ros_file_support::{NamedIntrinsicParameters, RosRegionOfInterest};
 
 #[cfg(feature = "ros-yaml")]
-pub use ros_file_support::{from_ros_yaml, to_ros_yaml};
+mod ros_yaml;
+#[cfg(feature = "ros-yaml")]
+pub use ros_yaml::{from_ros_yaml, to_ros_yaml};
 
 /// Possible errors.
 #[derive(Debug, thiserror::Error)]
@@ -103,25 +103,25 @@ impl core::fmt::Display for YamlError {
 /// The name of a distortion model this crate does not support, carried by
 /// [`Error::UnknownDistortionModel`].
 ///
-/// Only constructed when converting a `RosCameraInfo`, which requires the
-/// `std` feature.
+/// Only constructed by `from_ros_yaml()`, which requires the `ros-yaml`
+/// feature.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct UnknownDistortionModel {
-    #[cfg(feature = "std")]
+    #[cfg(feature = "ros-yaml")]
     name: String,
 }
 
 impl UnknownDistortionModel {
-    #[cfg(feature = "std")]
+    #[cfg(feature = "ros-yaml")]
     pub(crate) fn new(name: String) -> Self {
         Self { name }
     }
 
     /// The name of the distortion model, e.g. `equidistant`.
     ///
-    /// Requires the `std` feature.
-    #[cfg(feature = "std")]
+    /// Requires the `ros-yaml` feature.
+    #[cfg(feature = "ros-yaml")]
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -129,13 +129,13 @@ impl UnknownDistortionModel {
 
 impl core::fmt::Display for UnknownDistortionModel {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        #[cfg(feature = "std")]
+        #[cfg(feature = "ros-yaml")]
         {
             write!(f, "`{}`", self.name)
         }
-        #[cfg(not(feature = "std"))]
+        #[cfg(not(feature = "ros-yaml"))]
         {
-            // Never constructed without the `std` feature.
+            // Never constructed without the `ros-yaml` feature.
             let _ = f;
             Ok(())
         }
