@@ -55,7 +55,7 @@ mod postcard_tests {
     /// device without an allocator would.
     #[test]
     fn postcard_roundtrip_no_alloc() {
-        let cam = RosOpenCvIntrinsics::<f32>::from_params_with_distortion(
+        let cam = RosOpenCvIntrinsics::<f32>::from_params_with_skew_and_distortion(
             100.0,
             0.1,
             101.0,
@@ -462,7 +462,7 @@ mod rational_polynomial_tests {
     fn intrinsics() -> RosOpenCvIntrinsics<f64> {
         let [fx, fy, cx, cy] = K;
         let distortion = Distortion::rational_polynomial(SVector::from(D));
-        RosOpenCvIntrinsics::from_params_with_distortion(fx, 0.0, fy, cx, cy, distortion)
+        RosOpenCvIntrinsics::from_params_with_distortion(fx, fy, cx, cy, distortion)
     }
 
     /// Fixed-size, as nalgebra has no dynamically sized matrices without
@@ -477,9 +477,7 @@ mod rational_polynomial_tests {
 
     #[test]
     fn distort_matches_opencv() {
-        let undistorted = UndistortedPixels {
-            data: points(&UNDISTORTED),
-        };
+        let undistorted = UndistortedPixels::new(points(&UNDISTORTED));
         let distorted = intrinsics().distort(&undistorted);
         let diff = max_abs_diff(&distorted.data, &points(&DISTORTED));
         assert!(diff < 1e-9, "{diff}");
@@ -531,7 +529,6 @@ mod rational_polynomial_tests {
         let [fx, fy, cx, cy] = K;
         let plumb_bob = RosOpenCvIntrinsics::from_params_with_distortion(
             fx,
-            0.0,
             fy,
             cx,
             cy,
@@ -539,7 +536,6 @@ mod rational_polynomial_tests {
         );
         let rational = RosOpenCvIntrinsics::from_params_with_distortion(
             fx,
-            0.0,
             fy,
             cx,
             cy,
@@ -549,9 +545,7 @@ mod rational_polynomial_tests {
             )
             .unwrap(),
         );
-        let undistorted = UndistortedPixels {
-            data: points(&UNDISTORTED),
-        };
+        let undistorted = UndistortedPixels::new(points(&UNDISTORTED));
         assert_eq!(
             plumb_bob.distort(&undistorted).data,
             rational.distort(&undistorted).data
@@ -620,7 +614,7 @@ mod distortion_api_tests {
     #[expect(deprecated, reason = "the deprecated name must keep working")]
     fn is_opencv_compatible_is_has_zero_skew() {
         for skew in [0.0, 2.0] {
-            let i = RosOpenCvIntrinsics::from_params(100.0, skew, 100.0, 320.0, 240.0);
+            let i = RosOpenCvIntrinsics::from_params_with_skew(100.0, skew, 100.0, 320.0, 240.0);
             assert_eq!(i.is_opencv_compatible(), i.has_zero_skew());
             assert_eq!(i.has_zero_skew(), skew == 0.0);
         }
@@ -660,14 +654,14 @@ mod serde_format_tests {
 
     fn plumb_bob() -> RosOpenCvIntrinsics<f64> {
         let d = Distortion::plumb_bob(Vector5::new(0.1, 0.2, 0.3, 0.4, 0.5));
-        RosOpenCvIntrinsics::from_params_with_distortion(100.0, 0.0, 110.0, 320.0, 240.0, d)
+        RosOpenCvIntrinsics::from_params_with_distortion(100.0, 110.0, 320.0, 240.0, d)
     }
 
     fn rational() -> RosOpenCvIntrinsics<f32> {
         let d = Distortion::rational_polynomial(SVector::from([
             0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8,
         ]));
-        RosOpenCvIntrinsics::from_params_with_distortion(100.0, 0.0, 110.0, 320.0, 240.0, d)
+        RosOpenCvIntrinsics::from_params_with_distortion(100.0, 110.0, 320.0, 240.0, d)
     }
 
     fn tuple<T: Copy>(values: &[T], token: fn(T) -> Token) -> Vec<Token> {
@@ -904,7 +898,6 @@ mod projection_tests {
             };
             let cam = RosOpenCvIntrinsics::from_params_with_distortion(
                 fx,
-                0.0,
                 fy,
                 cx,
                 cy,

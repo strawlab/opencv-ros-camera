@@ -59,7 +59,10 @@ skew, which would need sensor rows and columns that are not perpendicular.
 (Anamorphic lenses only change the aspect ratio, `fx != fy`.) OpenCV's and
 ROS's calibrators do not estimate skew, and this crate supports it only
 partly: the distortion models have no skew. Skew mostly arises when a
-calibration estimates it freely, e.g. by DLT, where it absorbs noise. See
+calibration estimates it freely, e.g. by DLT, where it absorbs noise.
+`RosOpenCvIntrinsics::from_params` and `from_params_with_distortion` therefore
+take no skew; `from_params_with_skew` and
+`from_params_with_skew_and_distortion` are there for the exceptions. See
 [Skew and translation in
 `P`](struct.RosOpenCvIntrinsics.html#skew-and-translation-in-p) for the
 details.

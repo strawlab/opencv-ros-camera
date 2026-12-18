@@ -249,7 +249,7 @@ impl<R: RealField> core::fmt::Debug for RosOpenCvIntrinsics<R> {
 
 impl<R: RealField> From<cam_geom::IntrinsicParametersPerspective<R>> for RosOpenCvIntrinsics<R> {
     fn from(orig: cam_geom::IntrinsicParametersPerspective<R>) -> Self {
-        Self::from_params(orig.fx(), orig.skew(), orig.fy(), orig.cx(), orig.cy())
+        Self::from_params_with_skew(orig.fx(), orig.skew(), orig.fy(), orig.cx(), orig.cy())
     }
 }
 
@@ -268,9 +268,38 @@ struct Cache<R: RealField> {
 /// undistorted.
 ///
 /// This is a newtype wrapping an `nalgebra::Matrix`.
+#[derive(Clone)]
 pub struct UndistortedPixels<R: RealField, NPTS: Dim, STORAGE> {
     /// The undistorted pixel coordinates.
     pub data: nalgebra::Matrix<R, NPTS, U2, STORAGE>,
+}
+
+impl<R: RealField, NPTS: Dim, STORAGE> UndistortedPixels<R, NPTS, STORAGE> {
+    /// Wrap a matrix of undistorted pixel coordinates, one point per row.
+    #[inline]
+    pub fn new(data: nalgebra::Matrix<R, NPTS, U2, STORAGE>) -> Self {
+        Self { data }
+    }
+}
+
+impl<R: RealField, NPTS: Dim, STORAGE> core::fmt::Debug for UndistortedPixels<R, NPTS, STORAGE>
+where
+    nalgebra::Matrix<R, NPTS, U2, STORAGE>: core::fmt::Debug,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("UndistortedPixels")
+            .field("data", &self.data)
+            .finish()
+    }
+}
+
+impl<R: RealField, NPTS: Dim, STORAGE> PartialEq for UndistortedPixels<R, NPTS, STORAGE>
+where
+    nalgebra::Matrix<R, NPTS, U2, STORAGE>: PartialEq,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.data == other.data
+    }
 }
 
 impl<R: RealField> RosOpenCvIntrinsics<R> {
@@ -300,25 +329,56 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
         })
     }
 
-    /// Construct intrinsics from individual parameters with no distortion.
+    /// Construct intrinsics with no skew and no distortion.
     ///
-    /// `fx` and `fy` are the horizontal and vertical focal lengths. `skew` is
-    /// the pixel skew, which should be zero (see [Skew and translation in
-    /// `P`](Self#skew-and-translation-in-p)). `cx` and `cy` are the center of the
-    /// optical axis in pixel coordinates.
+    /// `fx` and `fy` are the horizontal and vertical focal lengths, and `cx`
+    /// and `cy` the center of the optical axis in pixel coordinates.
+    ///
+    /// For a camera with skew, see
+    /// [`from_params_with_skew`](Self::from_params_with_skew).
     #[inline]
-    pub fn from_params(fx: R, skew: R, fy: R, cx: R, cy: R) -> Self {
-        Self::from_params_with_distortion(fx, skew, fy, cx, cy, Distortion::zero())
+    pub fn from_params(fx: R, fy: R, cx: R, cy: R) -> Self {
+        Self::from_params_with_distortion(fx, fy, cx, cy, Distortion::zero())
     }
 
-    /// Construct intrinsics from individual parameters.
+    /// Construct intrinsics with no skew.
     ///
-    /// `fx` and `fy` are the horizontal and vertical focal lengths. `skew` is
-    /// the pixel skew, which should be zero (see [Skew and translation in
-    /// `P`](Self#skew-and-translation-in-p)). `cx` and `cy` are the center of the
-    /// optical axis in pixel coordinates. `distortion` is a vector of the
-    /// distortion terms.
+    /// `fx` and `fy` are the horizontal and vertical focal lengths, `cx` and
+    /// `cy` the center of the optical axis in pixel coordinates, and
+    /// `distortion` the lens distortion.
+    ///
+    /// For a camera with skew, see
+    /// [`from_params_with_skew_and_distortion`](Self::from_params_with_skew_and_distortion).
+    #[inline]
     pub fn from_params_with_distortion(
+        fx: R,
+        fy: R,
+        cx: R,
+        cy: R,
+        distortion: Distortion<R>,
+    ) -> Self {
+        Self::from_params_with_skew_and_distortion(fx, zero(), fy, cx, cy, distortion)
+    }
+
+    /// Construct intrinsics with skew and no distortion.
+    ///
+    /// The parameters are in the order of the first row of `K`: `fx`, then
+    /// `skew`, then `fy`, `cx` and `cy`. Calibrations should constrain skew to
+    /// zero; see [Skew and translation in `P`](Self#skew-and-translation-in-p).
+    /// Without skew, use [`from_params`](Self::from_params).
+    #[inline]
+    pub fn from_params_with_skew(fx: R, skew: R, fy: R, cx: R, cy: R) -> Self {
+        Self::from_params_with_skew_and_distortion(fx, skew, fy, cx, cy, Distortion::zero())
+    }
+
+    /// Construct intrinsics with skew and distortion.
+    ///
+    /// The parameters are in the order of the first row of `K`: `fx`, then
+    /// `skew`, then `fy`, `cx` and `cy`, followed by the lens `distortion`.
+    /// Calibrations should constrain skew to zero; see [Skew and translation
+    /// in `P`](Self#skew-and-translation-in-p). Without skew, use
+    /// [`from_params_with_distortion`](Self::from_params_with_distortion).
+    pub fn from_params_with_skew_and_distortion(
         fx: R,
         skew: R,
         fy: R,
@@ -758,8 +818,44 @@ impl<R: RealField> RosOpenCvIntrinsics<R> {
 }
 
 #[test]
+fn skew_free_and_skewed_constructors() {
+    let d = Distortion::plumb_bob(Vector5::new(0.1, 0.2, 0.3, 0.4, 0.5));
+    let a = RosOpenCvIntrinsics::from_params_with_distortion(100.0, 110.0, 320.0, 240.0, d.clone());
+    let b = RosOpenCvIntrinsics::from_params_with_skew_and_distortion(
+        100.0,
+        0.0,
+        110.0,
+        320.0,
+        240.0,
+        d.clone(),
+    );
+    assert_eq!(a, b);
+    assert!(a.has_zero_skew());
+    assert_eq!(
+        RosOpenCvIntrinsics::from_params(100.0, 110.0, 320.0, 240.0),
+        RosOpenCvIntrinsics::from_params_with_skew(100.0, 0.0, 110.0, 320.0, 240.0)
+    );
+    let c = RosOpenCvIntrinsics::from_params_with_skew_and_distortion(
+        100.0, 2.0, 110.0, 320.0, 240.0, d,
+    );
+    assert_eq!(
+        (c.fx(), c.skew(), c.fy(), c.cx(), c.cy()),
+        (100.0, 2.0, 110.0, 320.0, 240.0)
+    );
+}
+
+#[test]
+fn undistorted_pixels_new_debug_clone_eq() {
+    let u = UndistortedPixels::new(nalgebra::RowVector2::new(1.0, 2.0));
+    let v = u.clone();
+    assert_eq!(u, v);
+    #[cfg(feature = "std")]
+    assert!(format!("{u:?}").starts_with("UndistortedPixels"));
+}
+
+#[test]
 fn non_invertible_rect_is_an_error() {
-    let i = RosOpenCvIntrinsics::<f64>::from_params(1.0, 0.0, 1.0, 0.0, 0.0);
+    let i = RosOpenCvIntrinsics::<f64>::from_params(1.0, 1.0, 0.0, 0.0);
     let (p, k, distortion, _) = i.into_components();
     let err = RosOpenCvIntrinsics::from_components(p, k, distortion, Matrix3::zeros());
     assert!(matches!(err, Err(Error::NonInvertibleRect)));
@@ -767,7 +863,7 @@ fn non_invertible_rect_is_an_error() {
 
 #[test]
 fn components_roundtrip_and_distortion_mut() {
-    let mut i = RosOpenCvIntrinsics::from_params(1.0, 2.0, 3.0, 4.0, 5.0);
+    let mut i = RosOpenCvIntrinsics::from_params_with_skew(1.0, 2.0, 3.0, 4.0, 5.0);
     *i.distortion_mut().radial1_mut() = 0.1;
     assert_eq!(i.distortion().radial1(), 0.1);
     assert!(!i.has_zero_skew());
@@ -780,8 +876,8 @@ fn components_roundtrip_and_distortion_mut() {
 
 #[test]
 fn intrinsics_roundtrip() {
-    let i = RosOpenCvIntrinsics::from_params(1.0, 2.0, 3.0, 4.0, 5.0);
-    let i2 = RosOpenCvIntrinsics::from_params(i.fx(), i.skew(), i.fy(), i.cx(), i.cy());
+    let i = RosOpenCvIntrinsics::from_params_with_skew(1.0, 2.0, 3.0, 4.0, 5.0);
+    let i2 = RosOpenCvIntrinsics::from_params_with_skew(i.fx(), i.skew(), i.fy(), i.cx(), i.cy());
     assert_eq!(i, i2);
 }
 
